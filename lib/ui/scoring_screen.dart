@@ -10,9 +10,8 @@ import '../domain/session.dart';
 import '../state/app_controller.dart';
 import 'lineup_screen.dart';
 import 'edit_balls_screen.dart';
-import 'insights_screen.dart';
+import 'match_tabs.dart';
 import '../domain/insights.dart';
-import 'scorecard_screen.dart';
 
 enum BallMode {
   normal('Normal'),
@@ -121,11 +120,17 @@ class _ScoringScreenState extends State<ScoringScreen> {
       appBar: AppBar(
         title: Text(ScorecardText.title(s), style: context.tt.titleMedium),
         actions: [
-          IconButton(icon: const Icon(Icons.table_chart_rounded), tooltip: 'Scorecard', onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ScorecardScreen()))),
+          Padding(
+            padding: const EdgeInsets.only(right: 2),
+            child: FilledButton.tonal(
+              onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const MatchMoreScreen())),
+              style: FilledButton.styleFrom(visualDensity: VisualDensity.compact, padding: const EdgeInsets.symmetric(horizontal: 16), shape: const StadiumBorder()),
+              child: const Text('More'),
+            ),
+          ),
           PopupMenuButton<String>(
             onSelected: (v) async {
               if (v == 'share') Share.share(ScorecardText.build(s));
-              if (v == 'insights') Navigator.push(context, MaterialPageRoute(builder: (_) => const InsightsScreen()));
               if (v == 'scorer') _secondScorerSheet(context);
               if (v == 'edit') Navigator.push(context, MaterialPageRoute(builder: (_) => const EditBallsScreen()));
               if (v == 'add') {
@@ -146,7 +151,6 @@ class _ScoringScreenState extends State<ScoringScreen> {
               PopupMenuItem(value: 'share', child: Text('Share scorecard')),
               PopupMenuItem(value: 'add', child: Text('Add player')),
               PopupMenuItem(value: 'edit', child: Text('Edit earlier deliveries')),
-              PopupMenuItem(value: 'insights', child: Text('Match insights')),
               PopupMenuItem(value: 'scorer', child: Text('Second scorer')),
             ],
           ),
@@ -627,7 +631,7 @@ class _ScoringScreenState extends State<ScoringScreen> {
           _motm(context, ManOfTheMatch.compute(s)!),
         ],
         const SizedBox(height: 18),
-        PrimaryButton(label: 'View scorecard', icon: Icons.table_chart_rounded, onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ScorecardScreen()))),
+        PrimaryButton(label: 'View scorecard', icon: Icons.table_chart_rounded, onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const MatchMoreScreen()))),
         const SizedBox(height: 8),
         GhostButton(label: 'Share result', icon: Icons.ios_share_rounded, onPressed: () => Share.share(ScorecardText.build(s))),
         const SizedBox(height: 8),

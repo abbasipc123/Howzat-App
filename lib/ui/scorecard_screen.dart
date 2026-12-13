@@ -79,6 +79,15 @@ class _Innings extends StatelessWidget {
   final InningsRecord rec;
 
   @override
+  Widget build(BuildContext context) => ListView(padding: const EdgeInsets.fromLTRB(16, 12, 16, 40), children: [InningsTables(rec: rec)]);
+}
+
+/// Batting, bowling and fall-of-wickets tables of one innings. Shared by every scorecard view.
+class InningsTables extends StatelessWidget {
+  const InningsTables({super.key, required this.rec});
+  final InningsRecord rec;
+
+  @override
   Widget build(BuildContext context) {
     final st = rec.state;
     final bpo = st.rules.ballsPerOver;
@@ -88,7 +97,7 @@ class _Innings extends StatelessWidget {
     Widget cell(String t, {double w = 40, TextStyle? style, TextAlign align = TextAlign.right}) =>
         SizedBox(width: w, child: Text(t, textAlign: align, style: style ?? tt.bodyMedium));
 
-    return ListView(padding: const EdgeInsets.fromLTRB(16, 12, 16, 40), children: [
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       AppCard(
         child: Row(children: [
           Expanded(child: Text(rec.setup.battingTeam.name, style: tt.titleMedium)),
@@ -123,6 +132,13 @@ class _Innings extends StatelessWidget {
                 ]),
               );
             }),
+          if (st.unusedBatterIds.isNotEmpty) ...[
+            const Divider(height: 18),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: Text('Yet to bat: ${st.unusedBatterIds.map((id) => rec.setup.battingTeam.playerById(id)?.name ?? '?').join(', ')}', style: tt.bodySmall),
+            ),
+          ],
           const Divider(height: 18),
           Row(children: [
             Expanded(child: Text('Extras', style: tt.bodyMedium)),
@@ -131,7 +147,7 @@ class _Innings extends StatelessWidget {
           ]),
         ]),
       ),
-      const SectionHeader('Bowling'),
+      SectionHeader('Bowling · ${rec.setup.bowlingTeam.name}'),
       AppCard(
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
         child: Column(children: [

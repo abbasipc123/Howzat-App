@@ -11,7 +11,7 @@ import '../domain/tournament_logic.dart';
 import '../state/app_controller.dart';
 import 'profile_widgets.dart';
 import 'public_team_screen.dart';
-import 'scorecard_screen.dart';
+import 'match_tabs.dart';
 import 'tournament_screen.dart';
 
 class DiscoverScreen extends StatefulWidget {
@@ -212,7 +212,8 @@ class _TournamentList extends StatelessWidget {
   }
 }
 
-/// Follows one public match live.
+/// Follows one public match live, with the same tabs as the original app:
+/// Summary, Scorecard, Stats, Balls, Head-to-Head and Match Details.
 class PublicMatchScreen extends StatelessWidget {
   const PublicMatchScreen({super.key, required this.docId});
   final String docId;
@@ -224,10 +225,26 @@ class PublicMatchScreen extends StatelessWidget {
       builder: (c, snap) {
         final m = snap.data;
         final s = m?.session;
-        if (s == null) {
+        if (m == null || s == null) {
           return Scaffold(appBar: AppBar(), body: snap.connectionState == ConnectionState.waiting ? const Center(child: CircularProgressIndicator()) : const EmptyState(icon: Icons.link_off_rounded, title: 'This match is no longer available'));
         }
-        return ScorecardScreen(session: s, live: s.status != MatchStatus.complete);
+        final complete = s.status == MatchStatus.complete;
+        final isLive = m.isLiveNow(DateTime.now().millisecondsSinceEpoch);
+        final first = s.innings.first.setup.battingTeam.name;
+        final second = s.innings.length > 1 ? s.innings[1].setup.battingTeam.name : s.currentInnings.setup.bowlingTeam.name;
+        return MatchTabsScaffold(
+          title: complete ? 'Match result' : s.currentInnings.setup.battingTeam.name,
+          subtitle: complete ? '$first vs $second' : 'vs ${s.currentInnings.setup.bowlingTeam.name}',
+          tabs: const ['Summary', 'Scorecard', 'Stats', 'Balls', 'Head-to-Head', 'Match Details'],
+          pages: [
+            MatchSummaryPage(session: s, isLive: isLive),
+            MatchScorecardPage(session: s),
+            MatchStatsPage(session: s),
+            MatchCommentaryPage(session: s),
+            MatchHeadToHeadPage(session: s, match: m, loader: () => dir.searchMatches('')),
+            MatchDetailsPage(session: s),
+          ],
+        );
       },
     );
   }
