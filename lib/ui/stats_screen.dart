@@ -4,6 +4,7 @@ import '../core/theme/app_theme.dart';
 import '../core/ui/widgets.dart';
 import '../domain/stats.dart';
 import '../state/app_controller.dart';
+import 'profile_widgets.dart';
 
 class StatsScreen extends StatefulWidget {
   const StatsScreen({super.key, this.clubName, this.clubTeams});
@@ -136,7 +137,6 @@ class PlayerStatsScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = player;
-    Widget tile(String label, String v) => AppCard(padding: const EdgeInsets.all(14), child: Stat(label, v, big: true));
     final bat = [...p.batting]..sort((a, b) => b.timeMillis.compareTo(a.timeMillis));
     final bowl = [...p.bowling]..sort((a, b) => b.timeMillis.compareTo(a.timeMillis));
     return Scaffold(
@@ -151,25 +151,20 @@ class PlayerStatsScreen extends StatelessWidget {
           ])),
         ]),
         const SizedBox(height: 18),
-        Row(children: [Expanded(child: tile('Matches', '${p.matches}')), const SizedBox(width: 10), Expanded(child: tile('MVP', '${p.mvpPoints}'))]),
+        StatGrid(columns: 2, [StatItem('Matches', '${p.matches}'), StatItem('MVP', '${p.mvpPoints}')]),
         const SectionHeader('Batting'),
-        GridView.count(
-          crossAxisCount: 3, shrinkWrap: true, physics: const NeverScrollableScrollPhysics(), mainAxisSpacing: 10, crossAxisSpacing: 10, childAspectRatio: 1.5,
-          children: [
-            tile('Runs', '${p.runs}'), tile('Inns', '${p.innings}'), tile('High', p.highScoreText), tile('Avg', Fmt.sig3(p.battingAverage)),
-            tile('SR', Fmt.sig3(p.strikeRate)), tile('50s/100s', '${p.fifties}/${p.hundreds}'), tile('4s', '${p.fours}'), tile('6s', '${p.sixes}'), tile('Ducks', '${p.ducks}'),
-          ],
-        ),
+        StatGrid([
+          StatItem('Runs', '${p.runs}'), StatItem('Inns', '${p.innings}'), StatItem('High', p.highScoreText),
+          StatItem('Avg', Fmt.sig3(p.battingAverage)), StatItem('SR', Fmt.sig3(p.strikeRate)), StatItem('50s/100s', '${p.fifties}/${p.hundreds}'),
+          StatItem('4s', '${p.fours}'), StatItem('6s', '${p.sixes}'), StatItem('Ducks', '${p.ducks}'),
+        ]),
         const SectionHeader('Bowling'),
-        GridView.count(
-          crossAxisCount: 3, shrinkWrap: true, physics: const NeverScrollableScrollPhysics(), mainAxisSpacing: 10, crossAxisSpacing: 10, childAspectRatio: 1.5,
-          children: [
-            tile('Wickets', '${p.wickets}'), tile('Overs', p.oversText), tile('Eco', Fmt.opt(p.economy)),
-            tile('Best', p.bestBowlingText), tile('Avg', Fmt.sig3(p.bowlingAverage)), tile('Maidens', '${p.maidens}'),
-          ],
-        ),
+        StatGrid([
+          StatItem('Wickets', '${p.wickets}'), StatItem('Overs', p.oversText), StatItem('Eco', Fmt.opt(p.economy)),
+          StatItem('Best', p.bestBowlingText), StatItem('Avg', Fmt.sig3(p.bowlingAverage)), StatItem('Maidens', '${p.maidens}'),
+        ]),
         const SectionHeader('Fielding'),
-        Row(children: [Expanded(child: tile('Catches', '${p.catches}')), const SizedBox(width: 10), Expanded(child: tile('Stumpings', '${p.stumpings}')), const SizedBox(width: 10), Expanded(child: tile('Run outs', '${p.runOuts}'))]),
+        StatGrid([StatItem('Catches', '${p.catches}'), StatItem('Stumpings', '${p.stumpings}'), StatItem('Run outs', '${p.runOuts}')]),
         if (bat.isNotEmpty) ...[
           const SectionHeader('Innings'),
           for (final b in bat.take(15))

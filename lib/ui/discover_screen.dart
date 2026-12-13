@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../core/theme/app_theme.dart';
@@ -10,6 +9,8 @@ import '../domain/session.dart';
 import '../domain/tournament.dart';
 import '../domain/tournament_logic.dart';
 import '../state/app_controller.dart';
+import 'profile_widgets.dart';
+import 'public_team_screen.dart';
 import 'scorecard_screen.dart';
 import 'tournament_screen.dart';
 
@@ -161,38 +162,16 @@ class _TeamTile extends StatelessWidget {
   final PublicTeam t;
   @override
   Widget build(BuildContext context) {
-    ImageProvider? img;
-    if (t.logoBase64 != null) {
-      try {
-        img = MemoryImage(base64Decode(t.logoBase64!));
-      } catch (_) {}
-    }
     return AppCard(
-      onTap: () => showModalBottomSheet<void>(
-        context: context,
-        isScrollControlled: true,
-        builder: (c) => DraggableScrollableSheet(
-          expand: false,
-          initialChildSize: 0.6,
-          builder: (c, sc) => ListView(controller: sc, padding: const EdgeInsets.fromLTRB(20, 0, 20, 30), children: [
-            Text(t.name, style: c.tt.headlineSmall),
-            if (t.code.isNotEmpty) Text('Team ID ${t.code}', style: c.tt.bodySmall),
-            const SizedBox(height: 16),
-            Text('PLAYERS', style: c.tt.labelSmall),
-            const SizedBox(height: 8),
-            for (final p in t.players) Padding(padding: const EdgeInsets.symmetric(vertical: 6), child: Text(p, style: c.tt.bodyLarge)),
-          ]),
-        ),
-      ),
+      onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => PublicTeamScreen(team: t))),
       child: Row(children: [
-        img != null
-            ? CircleAvatar(radius: 24, backgroundImage: img)
-            : TeamAvatar(name: t.name, size: 48),
+        Avatar64(name: t.name, data: t.logoBase64, size: 48),
         const SizedBox(width: 14),
         Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text(t.name, style: context.tt.titleMedium),
           Text('${t.players.length} players${t.code.isEmpty ? '' : ' · ID ${t.code}'}', style: context.tt.bodySmall),
         ])),
+        Icon(Icons.chevron_right_rounded, color: context.cs.onSurfaceVariant),
       ]),
     );
   }
@@ -216,7 +195,7 @@ class _TournamentList extends StatelessWidget {
           itemBuilder: (_, i) {
             final t = l[i].$2;
             return AppCard(
-              onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => PublicTournamentScreen(tournament: t))),
+              onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => PublicTournamentScreen(tournament: t, ownerUid: l[i].$1))),
               child: Row(children: [
                 Icon(Icons.emoji_events_rounded, color: context.hz.gold),
                 const SizedBox(width: 14),
@@ -256,8 +235,9 @@ class PublicMatchScreen extends StatelessWidget {
 
 /// A public tournament, with each linked match followed live.
 class PublicTournamentScreen extends StatefulWidget {
-  const PublicTournamentScreen({super.key, required this.tournament});
+  const PublicTournamentScreen({super.key, required this.tournament, required this.ownerUid});
   final Tournament tournament;
+  final String ownerUid;
   @override
   State<PublicTournamentScreen> createState() => _PublicTournamentScreenState();
 }
@@ -290,6 +270,7 @@ class _PublicTournamentScreenState extends State<PublicTournamentScreen> {
   @override
   Widget build(BuildContext context) => TournamentScreen(
         publicTournament: widget.tournament,
+        publicOwnerUid: widget.ownerUid,
         publicSessionOf: (f) => f.matchId == null ? null : _sessions[f.matchId],
         onOpenPublicMatch: (f) {
           if (f.matchId != null) Navigator.push(context, MaterialPageRoute(builder: (_) => PublicMatchScreen(docId: f.matchId!)));

@@ -43,12 +43,26 @@ class Usernames {
 }
 
 class PublicTeam {
-  PublicTeam({required this.docId, required this.ownerUid, required this.name, required this.players, required this.publishedAt, this.logoBase64, this.code = '', this.playerCodes = const []});
+  PublicTeam({required this.docId, required this.ownerUid, required this.name, required this.players, required this.publishedAt, this.logoBase64, this.code = '', this.playerCodes = const [], this.playerPhotos = const {}});
   final String docId, ownerUid, name, code;
   final List<String> players;
   final int publishedAt;
   final String? logoBase64;
   final List<String> playerCodes;
+  /// Base64 photos keyed by player id, or by name for teams without ids.
+  final Map<String, String> playerPhotos;
+
+  String codeOfPlayer(String player) {
+    final i = players.indexWhere((p) => p.trim().toLowerCase() == player.trim().toLowerCase());
+    return (i >= 0 && i < playerCodes.length) ? playerCodes[i] : '';
+  }
+
+  String? photoOf(String player) {
+    final c = codeOfPlayer(player);
+    if (c.isNotEmpty && playerPhotos[c] != null) return playerPhotos[c];
+    final n = player.trim().toLowerCase();
+    return playerPhotos[player] ?? playerPhotos.entries.where((e) => e.key.toLowerCase() == n).firstOrNull?.value;
+  }
 
   static PublicTeam? fromMap(String docId, Map<String, dynamic> d) {
     final name = d['name'], owner = d['ownerUid'];
@@ -63,6 +77,12 @@ class PublicTeam {
       logoBase64: (logo is String && logo.trim().isNotEmpty) ? logo : null,
       code: (d['code'] as String?) ?? '',
       playerCodes: d['playerCodes'] is List ? (d['playerCodes'] as List).map((e) => e is String ? e : '').toList() : [],
+      playerPhotos: d['playerPhotos'] is Map
+          ? {
+              for (final e in (d['playerPhotos'] as Map).entries)
+                if (e.key is String && e.value is String && (e.value as String).isNotEmpty) e.key as String: e.value as String,
+            }
+          : const {},
     );
   }
 }

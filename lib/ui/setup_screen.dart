@@ -3,10 +3,12 @@ import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 import '../core/theme/app_theme.dart';
 import '../core/ui/widgets.dart';
+import '../domain/discover.dart';
 import '../domain/match_details.dart';
 import '../domain/tournament.dart';
 import '../state/app_controller.dart';
 import 'lineup_screen.dart';
+import 'public_team_picker.dart';
 
 /// Step 1 of a new match: teams, toss, rules, details.
 class SetupScreen extends StatefulWidget {
@@ -33,51 +35,79 @@ class _SetupScreenState extends State<SetupScreen> {
     final app = context.read<AppController>();
     final other = isA ? _savedB : _savedA;
     final choices = app.teams.where((t) => t.id != other?.id).toList();
+    var query = '';
     final picked = await showModalBottomSheet<Object>(
       context: context,
       isScrollControlled: true,
-      builder: (c) => DraggableScrollableSheet(
-        expand: false,
-        initialChildSize: 0.6,
-        maxChildSize: 0.9,
-        builder: (c, sc) => ListView(controller: sc, padding: const EdgeInsets.fromLTRB(20, 0, 20, 30), children: [
-          Text('Choose a team', style: c.tt.titleLarge),
-          const SizedBox(height: 12),
-          AppCard(
-            onTap: () => Navigator.pop(c, 'quick'),
-            child: Row(children: [
-              Icon(Icons.bolt_rounded, color: c.cs.primary),
-              const SizedBox(width: 12),
-              Expanded(child: Text('Quick team (type a name, add players later)', style: c.tt.titleSmall)),
-            ]),
-          ),
-          const SizedBox(height: 10),
-          if (choices.isEmpty) Padding(padding: const EdgeInsets.all(20), child: Text('No saved teams yet.', style: c.tt.bodySmall)),
-          for (final t in choices)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 10),
-              child: AppCard(
-                onTap: () => Navigator.pop(c, t),
-                child: Row(children: [
-                  TeamAvatar(name: t.name, logo: app.images.teamLogo(t.id), size: 40),
-                  const SizedBox(width: 12),
-                  Expanded(child: Text(t.name, style: c.tt.titleSmall)),
-                  Text('${t.players.length} players', style: c.tt.bodySmall),
-                ]),
-              ),
-            ),
-        ]),
+      builder: (c) => Padding(
+        padding: EdgeInsets.only(bottom: MediaQuery.of(c).viewInsets.bottom),
+        child: DraggableScrollableSheet(
+          expand: false,
+          initialChildSize: 0.75,
+          maxChildSize: 0.95,
+          builder: (c, sc) => StatefulBuilder(builder: (c, set) {
+            final q = query.trim().toLowerCase();
+            final saved = choices.where((t) => q.isEmpty || t.name.toLowerCase().contains(q) || t.code.toLowerCase().contains(q)).toList();
+            return SingleChildScrollView(
+              controller: sc,
+              padding: const EdgeInsets.fromLTRB(20, 0, 20, 30),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                Text('Choose a team', style: c.tt.titleLarge),
+                const SizedBox(height: 12),
+                AppCard(
+                  onTap: () => Navigator.pop(c, 'quick'),
+                  child: Row(children: [
+                    Icon(Icons.bolt_rounded, color: c.cs.primary),
+                    const SizedBox(width: 12),
+                    Expanded(child: Text('Quick team (type a name, add players later)', style: c.tt.titleSmall)),
+                  ]),
+                ),
+                const SizedBox(height: 14),
+                if (saved.isNotEmpty) ...[Text('YOUR TEAMS', style: c.tt.labelSmall), const SizedBox(height: 8)],
+                for (final t in saved)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 10),
+                    child: AppCard(
+                      onTap: () => Navigator.pop(c, t),
+                      child: Row(children: [
+                        TeamAvatar(name: t.name, logo: app.images.teamLogo(t.id), size: 40),
+                        const SizedBox(width: 12),
+                        Expanded(child: Text(t.name, style: c.tt.titleSmall)),
+                        Text('${t.players.length} players', style: c.tt.bodySmall),
+                      ]),
+                    ),
+                  ),
+                const SizedBox(height: 4),
+                PublicTeamSearch(
+                  exclude: {for (final t in app.teams) t.id},
+                  onQuery: (v) => set(() => query = v),
+                  onPick: (t) => Navigator.pop(c, t),
+                ),
+              ]),
+            );
+          }),
+        ),
       ),
     );
-    if (picked == null) return;
+    if (picked == null || !mounted) return;
+    var saved = picked is RegisteredTeam ? picked : null;
+    if (picked is PublicTeam) {
+      saved = app.importPublicTeam(picked);
+      if (saved == null) {
+        setState(() => _error = '${picked.name} could not be added. A team needs at least 2 players.');
+        return;
+      }
+      if (saved.id == other?.id) return;
+    }
+    final chosen = saved;
     setState(() {
-      final saved = picked is RegisteredTeam ? picked : null;
+      _error = null;
       if (isA) {
-        _savedA = saved;
-        if (saved != null) _nameA.text = saved.name;
+        _savedA = chosen;
+        if (chosen != null) _nameA.text = chosen.name;
       } else {
-        _savedB = saved;
-        if (saved != null) _nameB.text = saved.name;
+        _savedB = chosen;
+        if (chosen != null) _nameB.text = chosen.name;
       }
     });
   }
@@ -244,7 +274,7 @@ class _SetupScreenState extends State<SetupScreen> {
                 ),
         ),
         const SizedBox(width: 8),
-        IconButton.filledTonal(onPressed: pick, icon: const Icon(Icons.swap_horiz_rounded), tooltip: 'Choose a saved team'),
+        IconButton.filledTonal(onPressed: pick, icon: const Icon(Icons.swap_horiz_rounded), tooltip: 'Choose a saved or public team'),
       ]),
     );
   }

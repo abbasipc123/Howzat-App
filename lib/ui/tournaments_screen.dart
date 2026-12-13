@@ -1,10 +1,13 @@
 import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 import '../core/theme/app_theme.dart';
 import '../core/ui/widgets.dart';
+import '../domain/discover.dart';
 import '../domain/tournament.dart';
 import '../domain/tournament_logic.dart';
 import '../state/app_controller.dart';
+import 'public_team_picker.dart';
 import 'tournament_screen.dart';
 
 class TournamentsScreen extends StatelessWidget {
@@ -88,6 +91,13 @@ class _TournamentCreateScreenState extends State<TournamentCreateScreen> {
   final _start = TextEditingController();
   final _end = TextEditingController();
   final _selected = <String>[];
+  /// Public teams picked but not yet copied to this phone, by their imported id.
+  final _public = <String, PublicTeam>{};
+  final _wide = TextEditingController(text: '1');
+  final _noBall = TextEditingController(text: '1');
+  final _wickets = TextEditingController(text: '0');
+  bool _lastAlone = false, _junior = false;
+  String _search = '';
   String _format = 'Round robin';
   int _overs = 20, _balls = 6, _players = 11;
   bool _freeHit = false;
@@ -97,9 +107,23 @@ class _TournamentCreateScreenState extends State<TournamentCreateScreen> {
 
   void _create() {
     final app = context.read<AppController>();
+    final wide = int.tryParse(_wide.text.trim()) ?? 1, noBall = int.tryParse(_noBall.text.trim()) ?? 1;
+    final wickets = int.tryParse(_wickets.text.trim()) ?? 0;
+    if (_name.text.trim().isEmpty) return setState(() => _error = 'Tournament name cannot be blank.');
+    if (wide < 0 || wide > 10 || noBall < 0 || noBall > 10) return setState(() => _error = 'Wide and no-ball penalties must be between 0 and 10.');
+    if (wickets < 0 || wickets > 22) return setState(() => _error = 'Wickets must be 0 (automatic) or between 1 and 22.');
+    if (_selected.length < 2) return setState(() => _error = 'Select at least 2 teams.');
+    for (final id in _selected) {
+      final pub = _public[id];
+      if (pub != null && app.importPublicTeam(pub) == null) {
+        return setState(() => _error = '${pub.name} could not be added. A team needs at least 2 players.');
+      }
+      _public.remove(id); // now one of the local teams
+    }
     final r = app.createTournament(
       name: _name.text, overs: _overs, freeHit: _freeHit, teamIds: _selected, format: _format, venue: _venue.text,
-      startDate: _start.text.trim(), endDate: _end.text.trim(), ballsPerOver: _balls, playersPerTeam: _players,
+      startDate: _start.text, endDate: _end.text, ballsPerOver: _balls, playersPerTeam: _players,
+      widePenalty: wide, noBallPenalty: noBall, wickets: wickets, lastBatterCanBatAlone: _lastAlone, junior: _junior,
     );
     if (r.startsWith('ok:')) {
       Navigator.pushReplacement(context, MaterialPageRoute(builder: (_) => TournamentScreen(tournamentId: r.substring(3))));
@@ -111,19 +135,21 @@ class _TournamentCreateScreenState extends State<TournamentCreateScreen> {
   @override
   Widget build(BuildContext context) {
     final app = context.watch<AppController>();
-    final teams = app.teams.where((t) => !t.isImported).toList();
+    final q = _search.trim().toLowerCase();
+    final teams = app.teams.where((t) => q.isEmpty || t.name.toLowerCase().contains(q) || t.code.toLowerCase().contains(q)).toList();
     return Scaffold(
       appBar: AppBar(title: const Text('New tournament')),
-      body: ListView(padding: const EdgeInsets.fromLTRB(20, 4, 20, 40), children: [
+      body: SingleChildScrollView(padding: const EdgeInsets.fromLTRB(20, 4, 20, 40), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         TextField(controller: _name, textCapitalization: TextCapitalization.words, decoration: const InputDecoration(labelText: 'Tournament name')),
         const SectionHeader('Format'),
         Wrap(spacing: 8, runSpacing: 8, children: [
           for (final f in formats) ChoiceChip(label: Text(f), selected: _format == f, showCheckmark: false, onSelected: (_) => setState(() => _format = f)),
         ]),
-        const SectionHeader('Teams'),
-        if (teams.isEmpty)
-          AppCard(child: Text('Save some teams first (Teams tab), then pick them here.', style: context.tt.bodySmall))
-        else
+        SectionHeader('Teams · ${_selected.length} selected', action: _selected.isEmpty ? null : 'Clear all', onAction: () => setState(() {
+          _selected.clear();
+          _public.clear();
+        })),
+        if (app.teams.isNotEmpty)
           Wrap(spacing: 8, runSpacing: 8, children: [
             for (final t in teams)
               FilterChip(
@@ -133,6 +159,38 @@ class _TournamentCreateScreenState extends State<TournamentCreateScreen> {
                 onSelected: (v) => setState(() => v ? _selected.add(t.id) : _selected.remove(t.id)),
               ),
           ]),
+        if (_public.isNotEmpty) ...[
+          const SizedBox(height: 8),
+          Wrap(spacing: 8, runSpacing: 8, children: [
+            for (final e in _public.entries)
+              InputChip(label: Text('${e.value.name} · public'), onDeleted: () => setState(() {
+                    _selected.remove(e.key);
+                    _public.remove(e.key);
+                  })),
+          ]),
+        ],
+        const SizedBox(height: 12),
+        PublicTeamSearch(
+          key: const ValueKey('public-search'),
+          selected: _public.keys.toSet(),
+          exclude: {for (final t in app.teams) t.id},
+          onQuery: (v) => setState(() => _search = v),
+          onPick: (t) {
+            final id = AppController.importedTeamId(t);
+            if (t.players.where((p) => p.trim().isNotEmpty).length < 2) {
+              showToast(context, '${t.name} has fewer than 2 players.');
+              return;
+            }
+            setState(() {
+              if (_public.remove(id) != null) {
+                _selected.remove(id);
+              } else {
+                _public[id] = t;
+                _selected.add(id);
+              }
+            });
+          },
+        ),
         const SectionHeader('Rules'),
         AppCard(
           child: Column(children: [
@@ -141,6 +199,21 @@ class _TournamentCreateScreenState extends State<TournamentCreateScreen> {
             _stepper(context, 'Balls per over', _balls, 1, 12, (v) => setState(() => _balls = v)),
             const Divider(height: 22),
             _stepper(context, 'Players per team', _players, 2, 22, (v) => setState(() => _players = v)),
+            const Divider(height: 22),
+            Row(children: [
+              Expanded(child: TextField(controller: _wide, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Wide penalty'))),
+              const SizedBox(width: 12),
+              Expanded(child: TextField(controller: _noBall, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'No-ball penalty'))),
+            ]),
+            const SizedBox(height: 12),
+            TextField(controller: _wickets, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Wickets to end innings (0 = automatic)')),
+            SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('Junior match preset'), value: _junior, onChanged: (v) => setState(() {
+                  _junior = v;
+                  _players = v ? 8 : 11;
+                  _wickets.text = v ? '7' : '0';
+                  if (v) _balls = 6;
+                })),
+            SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('Last batter can bat alone'), value: _lastAlone, onChanged: (v) => setState(() => _lastAlone = v)),
             SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('Free hit after no-ball'), value: _freeHit, onChanged: (v) => setState(() => _freeHit = v)),
           ]),
         ),
@@ -149,19 +222,27 @@ class _TournamentCreateScreenState extends State<TournamentCreateScreen> {
           child: Column(children: [
             TextField(controller: _venue, decoration: const InputDecoration(labelText: 'Venue')),
             const SizedBox(height: 12),
-            Row(children: [
-              Expanded(child: TextField(controller: _start, decoration: const InputDecoration(labelText: 'Start YYYY-MM-DD'))),
-              const SizedBox(width: 12),
-              Expanded(child: TextField(controller: _end, decoration: const InputDecoration(labelText: 'End YYYY-MM-DD'))),
-            ]),
+            _dateField('Start date', _start),
+            const SizedBox(height: 12),
+            _dateField('End date', _end),
           ]),
         ),
         if (_error != null) Padding(padding: const EdgeInsets.only(top: 14), child: Text(_error!, style: TextStyle(color: context.cs.error))),
         const SizedBox(height: 22),
         PrimaryButton(label: 'Create tournament', icon: Icons.emoji_events_rounded, onPressed: _create),
-      ]),
+      ])),
     );
   }
+
+  Widget _dateField(String label, TextEditingController c) => PickerField(
+        label: label,
+        value: c.text,
+        onTap: () async {
+          final d = await showDatePicker(context: context, initialDate: DateTime.tryParse(c.text) ?? DateTime.now(), firstDate: DateTime(2000), lastDate: DateTime(2100));
+          if (d != null && mounted) setState(() => c.text = DateFormat('yyyy-MM-dd').format(d));
+        },
+        onClear: () => setState(() => c.clear()),
+      );
 
   Widget _stepper(BuildContext context, String label, int v, int min, int max, ValueChanged<int> on) => Row(children: [
         Expanded(child: Text(label, style: context.tt.bodyMedium)),

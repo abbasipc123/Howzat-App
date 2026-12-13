@@ -296,6 +296,28 @@ class PublicDirectory {
     return out;
   }
 
+  /// One public team by document id (owner id + team id), or null if it was never shared.
+  Future<PublicTeam?> getTeam(String docId) async {
+    try {
+      final d = await _need().collection(teams).doc(docId).get();
+      return d.data() == null ? null : PublicTeam.fromMap(d.id, d.data()!);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// A team's public matches: by short id (survives renames) plus by name (older matches).
+  Future<List<PublicMatch>> matchesOfTeam(String teamName, String teamCode) async {
+    final byName = await searchMatches(teamName);
+    var byCode = <PublicMatch>[];
+    if (teamCode.isNotEmpty) {
+      final s = await _need().collection(matches).where('searchWords', arrayContains: teamCode.toLowerCase()).limit(pageSize).get();
+      byCode = s.docs.map((d) => PublicMatch.fromMap(d.id, d.data())).whereType<PublicMatch>().toList();
+    }
+    final seen = <String>{};
+    return [...byCode, ...byName].where((m) => seen.add(m.docId)).toList()..sort((a, b) => b.publishedAt.compareTo(a.publishedAt));
+  }
+
   Future<List<PublicMatch>> recentMatches({int limit = 200}) async {
     final s = await _need().collection(matches).orderBy('publishedAt', descending: true).limit(limit).get();
     return s.docs.map((d) => PublicMatch.fromMap(d.id, d.data())).whereType<PublicMatch>().toList();

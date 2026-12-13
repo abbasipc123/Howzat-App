@@ -1,336 +1,864 @@
 import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 import 'package:share_plus/share_plus.dart';
 import '../core/theme/app_theme.dart';
 import '../core/ui/widgets.dart';
-import '../domain/scorecard_text.dart';
+import '../domain/bracket.dart';
+import '../domain/discover.dart';
 import '../domain/session.dart';
+import '../domain/stats.dart';
 import '../domain/tournament.dart';
 import '../domain/tournament_logic.dart';
 import '../state/app_controller.dart';
 import 'lineup_screen.dart';
 import 'open_match.dart';
+import 'profile_widgets.dart';
+import 'public_team_screen.dart';
+import 'stats_screen.dart';
 
-/// Read-only when [readOnlySessionOf] is given (public tournaments): same screen, no editing.
-class TournamentScreen extends StatelessWidget {
-  const TournamentScreen({super.key, this.tournamentId, this.publicTournament, this.publicSessionOf, this.onOpenPublicMatch});
+const _liveRed = Color(0xFFFF5C6A);
+
+String _teamName(Tournament t, String id) => t.teams.where((x) => x.id == id).firstOrNull?.name ?? '?';
+bool _isLive(Fixture f, MatchSession? s) => s != null && !TournamentLogic.isDecided(f, s);
+
+/// A tournament. With [publicTournament] it is the read-only page from Discover.
+class TournamentScreen extends StatefulWidget {
+  const TournamentScreen({
+    super.key,
+    this.tournamentId,
+    this.publicTournament,
+    this.publicOwnerUid = '',
+    this.publicSessionOf,
+    this.onOpenPublicMatch,
+  });
   final String? tournamentId;
   final Tournament? publicTournament;
+  final String publicOwnerUid;
   final SessionOf? publicSessionOf;
   final void Function(Fixture)? onOpenPublicMatch;
 
-  bool get _readOnly => publicTournament != null;
+  @override
+  State<TournamentScreen> createState() => _TournamentScreenState();
+}
+
+class _TournamentScreenState extends State<TournamentScreen> {
+  int _board = 0;
+  final Map<String, PublicTeam> _publicTeams = {};
+
+  bool get _readOnly => widget.publicTournament != null;
+
+  @override
+  void initState() {
+    super.initState();
+    if (_readOnly) _loadTeams();
+  }
+
+  /// Logos and squads of a public tournament's teams, by id.
+  Future<void> _loadTeams() async {
+    final dir = context.read<AppController>().publicDir;
+    for (final x in widget.publicTournament!.teams) {
+      final found = await dir.getTeam(publicDocId(widget.publicOwnerUid, x.id));
+      if (!mounted) return;
+      if (found != null) setState(() => _publicTeams[x.id] = found);
+    }
+  }
+
+  Widget _logo(AppController app, String id, String name, double size) => _readOnly
+      ? Avatar64(name: name, data: _publicTeams[id]?.logoBase64, size: size)
+      : TeamAvatar(name: name, logo: app.images.teamLogo(id), size: size);
+
+  void _openTeam(Tournament t, TournamentTeam x) {
+    if (_readOnly) {
+      final team = _publicTeams[x.id] ??
+          PublicTeam(docId: publicDocId(widget.publicOwnerUid, x.id), ownerUid: widget.publicOwnerUid, name: x.name, players: const [], publishedAt: 0);
+      Navigator.push(context, MaterialPageRoute(builder: (_) => PublicTeamScreen(team: team)));
+    } else {
+      Navigator.push(context, MaterialPageRoute(builder: (_) => TournamentTeamScreen(tournamentId: t.id, teamId: x.id)));
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
     final app = context.watch<AppController>();
-    final t = publicTournament ?? app.tournamentById(tournamentId ?? '');
+    final t = widget.publicTournament ?? app.tournamentById(widget.tournamentId ?? '');
     if (t == null) return const Scaffold(body: SizedBox.shrink());
-    final SessionOf sessionOf = publicSessionOf ?? app.sessionOf;
-    String name(String id) => t.teams.where((x) => x.id == id).firstOrNull?.name ?? '?';
+    final SessionOf sessionOf = widget.publicSessionOf ?? app.sessionOf;
+    final played = t.fixtures.where((f) => TournamentLogic.isDecided(f, sessionOf(f))).length;
+    final live = t.fixtures.where((f) => _isLive(f, sessionOf(f))).toList();
     final champ = TournamentLogic.champion(t, sessionOf);
 
-    return DefaultTabController(
-      length: 2,
-      child: Scaffold(
-        appBar: AppBar(
-          title: Text(t.name, style: context.tt.titleMedium),
-          actions: [
-            IconButton(icon: const Icon(Icons.ios_share_rounded), onPressed: () => Share.share(TournamentText.build(t, sessionOf))),
-            if (!_readOnly)
-              IconButton(
-                icon: const Icon(Icons.delete_outline_rounded),
-                onPressed: () async {
-                  if (await confirm(context, title: 'Delete this tournament?', ok: 'Delete', danger: true)) {
-                    app.deleteTournament(t.id);
-                    if (context.mounted) Navigator.pop(context);
-                  }
-                },
-              ),
-          ],
-          bottom: TabBar(
-            indicatorColor: context.cs.primary,
-            labelColor: context.cs.primary,
-            unselectedLabelColor: context.cs.onSurfaceVariant,
-            tabs: const [Tab(text: 'Fixtures'), Tab(text: 'Points table')],
+    final appBar = AppBar(
+      title: Text(t.name, style: context.tt.titleMedium),
+      actions: [
+        IconButton(icon: const Icon(Icons.ios_share_rounded), onPressed: () => Share.share(TournamentText.build(t, sessionOf))),
+        if (!_readOnly)
+          IconButton(
+            icon: const Icon(Icons.delete_outline_rounded),
+            onPressed: () async {
+              if (await confirm(context, title: 'Delete this tournament?', message: 'The matches stay in your match list.', ok: 'Delete', danger: true)) {
+                app.deleteTournament(t.id);
+                if (context.mounted) Navigator.pop(context);
+              }
+            },
           ),
-        ),
-        body: TabBarView(children: [
-          _Fixtures(t: t, sessionOf: sessionOf, readOnly: _readOnly, champion: champ == null ? null : name(champ), onOpenPublicMatch: onOpenPublicMatch),
-          _Table(t: t, sessionOf: sessionOf, readOnly: _readOnly),
-        ]),
-      ),
+      ],
     );
-  }
-}
 
-class _Fixtures extends StatelessWidget {
-  const _Fixtures({required this.t, required this.sessionOf, required this.readOnly, required this.champion, this.onOpenPublicMatch});
-  final Tournament t;
-  final SessionOf sessionOf;
-  final bool readOnly;
-  final String? champion;
-  final void Function(Fixture)? onOpenPublicMatch;
-
-  @override
-  Widget build(BuildContext context) {
-    final app = context.read<AppController>();
-    String name(String id) => t.teams.where((x) => x.id == id).firstOrNull?.name ?? '?';
-    final next = readOnly ? <Fixture>[] : TournamentLogic.nextKnockouts(t, sessionOf);
-
-    Widget card(Fixture f) {
-      final s = sessionOf(f);
-      final decided = TournamentLogic.isDecided(f, s);
-      final status = f.noResult ? 'No result' : (s == null ? 'Not started' : ScorecardText.summaryLine(s));
-      final live = s != null && s.status != MatchStatus.complete;
-      return Padding(
-        padding: const EdgeInsets.only(bottom: 12),
-        child: AppCard(
-          onTap: () => _tap(context, app, f, s),
-          onLongPress: readOnly ? null : () => _fixtureMenu(context, app, f),
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Row(children: [
-              Pill('#${f.number}${f.stage == Stage.league ? '' : ' · ${f.stage.toUpperCase()}'}', color: context.cs.onSurfaceVariant),
-              const Spacer(),
-              if (live) const Pill('LIVE', dot: true, color: Color(0xFFFF5C6A)) else if (decided) const Pill('DONE'),
-            ]),
-            const SizedBox(height: 10),
-            Row(children: [
-              Expanded(child: Text(name(f.teamAId), style: context.tt.titleSmall, textAlign: TextAlign.left)),
-              Padding(padding: const EdgeInsets.symmetric(horizontal: 10), child: Text('v', style: context.tt.labelMedium)),
-              Expanded(child: Text(name(f.teamBId), style: context.tt.titleSmall, textAlign: TextAlign.right)),
-            ]),
-            const SizedBox(height: 8),
-            Text(status, style: context.tt.bodySmall?.copyWith(color: decided ? context.cs.primary : null)),
-            if (f.winnerOverride != null) Text('Winner set: ${name(f.winnerOverride!)}', style: context.tt.bodySmall),
-          ]),
-        ),
-      );
-    }
-
-    return ListView(padding: const EdgeInsets.fromLTRB(20, 12, 20, 40), children: [
-      if (champion != null)
-        Padding(
-          padding: const EdgeInsets.only(bottom: 14),
+    Widget championCard() => Padding(
+          padding: const EdgeInsets.only(bottom: 12),
           child: AppCard(
             gradient: LinearGradient(colors: [context.hz.gold.withOpacity(0.22), context.cs.surfaceContainerLow]),
             borderColor: context.hz.gold.withOpacity(0.5),
             child: Row(children: [
-              Icon(Icons.emoji_events_rounded, color: context.hz.gold, size: 30),
+              _logo(app, champ!, _teamName(t, champ), 48),
               const SizedBox(width: 14),
-              Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text('CHAMPION', style: context.tt.labelSmall),
-                Text(champion!, style: context.tt.titleLarge),
-              ])),
-            ]),
-          ),
-        ),
-      if (t.fixtures.isEmpty)
-        const AppCard(child: EmptyState(icon: Icons.event_note_rounded, title: 'No fixtures yet', message: 'Add fixtures with the button below.')),
-      for (final f in t.fixtures) card(f),
-      if (next.isNotEmpty)
-        PrimaryButton(
-          label: next.first.stage == Stage.finalMatch ? 'Create the final' : 'Create semi-finals',
-          icon: Icons.account_tree_rounded,
-          onPressed: () => app.addFixtures(t.id, next),
-        ),
-      if (!readOnly) ...[
-        const SizedBox(height: 10),
-        GhostButton(label: 'Add fixture', icon: Icons.add_rounded, onPressed: () => _addFixture(context, app)),
-      ],
-    ]);
-  }
-
-  void _tap(BuildContext context, AppController app, Fixture f, MatchSession? s) {
-    if (readOnly) {
-      onOpenPublicMatch?.call(f);
-      return;
-    }
-    if (f.noResult) return;
-    final id = f.matchId;
-    if (id != null) {
-      final m = app.savedMatches.where((x) => x.id == id).firstOrNull;
-      if (m != null) openMatch(context, m);
-      return;
-    }
-    // choose who bats first
-    String name(String tid) => t.teams.where((x) => x.id == tid).firstOrNull?.name ?? '?';
-    showModalBottomSheet<void>(
-      context: context,
-      builder: (c) => SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
-          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            Text('Who bats first?', style: c.tt.titleLarge),
-            const SizedBox(height: 14),
-            for (final (label, bFirst) in [(name(f.teamAId), false), (name(f.teamBId), true)])
-              Padding(
-                padding: const EdgeInsets.only(bottom: 10),
-                child: PrimaryButton(
-                  label: label,
-                  onPressed: () {
-                    Navigator.pop(c);
-                    final err = app.startFixture(t.id, f.number, teamBBatsFirst: bFirst);
-                    if (err != null) {
-                      showToast(context, err);
-                      return;
-                    }
-                    Navigator.push(context, MaterialPageRoute(builder: (_) => const LineupScreen(secondInnings: false)));
-                  },
-                ),
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text('CHAMPION', style: context.tt.labelSmall),
+                  Text(_teamName(t, champ), style: context.tt.titleLarge),
+                ]),
               ),
-          ]),
-        ),
-      ),
-    );
-  }
-
-  void _fixtureMenu(BuildContext context, AppController app, Fixture f) {
-    String name(String tid) => t.teams.where((x) => x.id == tid).firstOrNull?.name ?? '?';
-    showModalBottomSheet<void>(
-      context: context,
-      builder: (c) => SafeArea(
-        child: Column(mainAxisSize: MainAxisSize.min, children: [
-          ListTile(
-            leading: const Icon(Icons.block_rounded),
-            title: Text(f.noResult ? 'Undo "no result"' : 'Mark as no result'),
-            onTap: () {
-              Navigator.pop(c);
-              app.setNoResult(t.id, f.number, !f.noResult);
-            },
-          ),
-          if (f.stage != Stage.league) ...[
-            ListTile(
-              leading: const Icon(Icons.emoji_events_outlined),
-              title: Text('Winner: ${name(f.teamAId)}'),
-              onTap: () {
-                Navigator.pop(c);
-                app.setWinnerOverride(t.id, f.number, f.teamAId);
-              },
-            ),
-            ListTile(
-              leading: const Icon(Icons.emoji_events_outlined),
-              title: Text('Winner: ${name(f.teamBId)}'),
-              onTap: () {
-                Navigator.pop(c);
-                app.setWinnerOverride(t.id, f.number, f.teamBId);
-              },
-            ),
-            if (f.winnerOverride != null)
-              ListTile(leading: const Icon(Icons.clear_rounded), title: const Text('Clear chosen winner'), onTap: () {
-                Navigator.pop(c);
-                app.setWinnerOverride(t.id, f.number, null);
-              }),
-          ],
-          if (f.matchId == null)
-            ListTile(
-              leading: Icon(Icons.delete_outline_rounded, color: c.cs.error),
-              title: Text('Remove fixture', style: TextStyle(color: c.cs.error)),
-              onTap: () {
-                Navigator.pop(c);
-                app.removeFixture(t.id, f.number);
-              },
-            ),
-        ]),
-      ),
-    );
-  }
-
-  Future<void> _addFixture(BuildContext context, AppController app) async {
-    String? a, b;
-    await showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      builder: (c) => StatefulBuilder(builder: (c, set) {
-        return SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
-            child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text('Add fixture', style: c.tt.titleLarge),
-              const SizedBox(height: 12),
-              Text('TEAM A', style: c.tt.labelSmall),
-              Wrap(spacing: 8, children: [for (final x in t.teams) ChoiceChip(label: Text(x.name), selected: a == x.id, showCheckmark: false, onSelected: (_) => set(() => a = x.id))]),
-              const SizedBox(height: 12),
-              Text('TEAM B', style: c.tt.labelSmall),
-              Wrap(spacing: 8, children: [for (final x in t.teams.where((x) => x.id != a)) ChoiceChip(label: Text(x.name), selected: b == x.id, showCheckmark: false, onSelected: (_) => set(() => b = x.id))]),
-              const SizedBox(height: 18),
-              PrimaryButton(
-                label: 'Add',
-                onPressed: (a == null || b == null)
-                    ? null
-                    : () {
-                        final n = (t.fixtures.isEmpty ? 0 : t.fixtures.map((f) => f.number).reduce((x, y) => x > y ? x : y)) + 1;
-                        app.addFixtures(t.id, [Fixture(number: n, teamAId: a!, teamBId: b!)]);
-                        Navigator.pop(c);
-                      },
-              ),
+              Icon(Icons.emoji_events_rounded, color: context.hz.gold, size: 30),
             ]),
           ),
         );
-      }),
+
+    Widget teamGrid({required bool fixturesOnly}) {
+      String caption(TournamentTeam x) {
+        final mine = t.fixtures.where((f) => f.teamAId == x.id || f.teamBId == x.id);
+        return fixturesOnly
+            ? '${mine.length} fixtures'
+            : '${mine.where((f) => TournamentLogic.isDecided(f, sessionOf(f))).length} / ${mine.length} played';
+      }
+
+      return StatelessGrid(children: [
+        for (final x in t.teams)
+          AppCard(
+            onTap: () => _openTeam(t, x),
+            child: Column(children: [
+              _logo(app, x.id, x.name, 64),
+              const SizedBox(height: 8),
+              Text(x.name, maxLines: 2, textAlign: TextAlign.center, overflow: TextOverflow.ellipsis, style: context.tt.titleSmall),
+              Text(caption(x), style: context.tt.bodySmall),
+            ]),
+          ),
+      ]);
+    }
+
+    Widget pointsTable() => _PointsTable(
+          t: t,
+          sessionOf: sessionOf,
+          logo: (id, name) => _logo(app, id, name, 24),
+        );
+
+    List<Widget> fixtureCards(List<Fixture> list) => [
+          for (final f in list)
+            _FixtureCard(
+              t: t,
+              f: f,
+              sessionOf: sessionOf,
+              readOnly: _readOnly,
+              logo: (id, name) => _logo(app, id, name, 34),
+              onOpenPublic: widget.onOpenPublicMatch,
+            ),
+        ];
+
+    final knockouts = _readOnly ? const <Fixture>[] : TournamentLogic.nextKnockouts(t, sessionOf);
+    Widget? knockoutButton() => knockouts.isEmpty
+        ? null
+        : Padding(
+            padding: const EdgeInsets.only(bottom: 12),
+            child: PrimaryButton(
+              label: knockouts.first.stage == Stage.finalMatch ? 'Add the final' : 'Add semi-finals',
+              icon: Icons.account_tree_rounded,
+              onPressed: () => app.addFixtures(t.id, knockouts),
+            ),
+          );
+
+    final dates = [t.startDate, t.endDate].where((d) => d.isNotEmpty).join(' – ');
+    final state = (t.fixtures.isNotEmpty && played == t.fixtures.length) ? 'COMPLETED' : (played > 0 || live.isNotEmpty ? 'IN PROGRESS' : 'UPCOMING');
+
+    Widget details() => AppCard(
+          child: Column(children: [
+            InfoLine('Name', t.name),
+            InfoLine('Format', t.format),
+            InfoLine('Venue', t.venue.isEmpty ? 'Not added' : t.venue),
+            InfoLine('Starts', t.startDate.isEmpty ? 'Not added' : t.startDate),
+            InfoLine('Ends', t.endDate.isEmpty ? 'Not added' : t.endDate),
+            InfoLine('Overs', '${t.overs} per innings'),
+            InfoLine('Balls per over', '${t.ballsPerOver}'),
+            InfoLine('Extras', '${t.widePenaltyRuns} per wide · ${t.noBallPenaltyRuns} per no-ball'),
+            InfoLine('Players per team', '${t.playersPerTeam}'),
+            InfoLine('Free hit', t.freeHit ? 'Yes' : 'No'),
+            InfoLine('Teams', '${t.teams.length}'),
+            InfoLine('Fixtures', '${t.fixtures.length}'),
+          ]),
+        );
+
+    if (_readOnly) {
+      return TabbedPage(
+        appBar: appBar,
+        tabs: const ['Overview', 'Teams', 'Fixtures', 'Points table', 'Details'],
+        header: [
+          AppCard(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Row(children: [
+                Icon(Icons.emoji_events_rounded, size: 36, color: context.hz.gold),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text(t.name, style: context.tt.headlineSmall),
+                    Text(state, style: context.tt.labelMedium?.copyWith(color: context.cs.primary)),
+                    Text('${t.format} · ${t.overs} overs · ${t.teams.length} teams', style: context.tt.bodySmall),
+                  ]),
+                ),
+              ]),
+              if (t.venue.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 10), child: Text('Venue: ${t.venue}', style: context.tt.bodyMedium)),
+              if (dates.isNotEmpty) Text(dates, style: context.tt.bodySmall),
+              const Note("You're viewing the organizer's public listing. Only the organizer can change it."),
+            ]),
+          ),
+        ],
+        builder: (context, tab, go) => switch (tab) {
+          0 => [
+              if (champ != null) championCard(),
+              StatGrid([StatItem('Played', '$played'), StatItem('Fixtures', '${t.fixtures.length}'), StatItem('Teams', '${t.teams.length}')]),
+              if (live.isNotEmpty) ...[const SectionHeader('Live matches'), ...fixtureCards(live)],
+              const SectionHeader('Participating teams'),
+              teamGrid(fixturesOnly: true),
+            ],
+          1 => [SectionHeader('${t.teams.length} participating teams'), teamGrid(fixturesOnly: false)],
+          2 => [
+              const SizedBox(height: 8),
+              if (t.fixtures.isEmpty) const EmptyState(icon: Icons.event_note_rounded, title: 'No fixtures published yet'),
+              ...fixtureCards([...t.fixtures]..sort((a, b) => a.number.compareTo(b.number))),
+            ],
+          3 => [
+              pointsTable(),
+              if (t.fixtures.any((f) => f.matchId != null) && played == 0)
+                const Note('Some match results may not be available publicly, so standings can be incomplete.'),
+            ],
+          _ => [details()],
+        },
+      );
+    }
+
+    return TabbedPage(
+      appBar: appBar,
+      tabs: const ['Home', 'Teams', 'Matches', 'Bracket', 'Stats', 'Leaderboards', 'Details'],
+      header: [Text('${t.overs} overs · ${t.teams.length} teams · ${t.format}', style: context.tt.bodySmall)],
+      builder: (context, tab, go) {
+        switch (tab) {
+          case 0:
+            return [
+              AppCard(
+                child: Row(children: [
+                  ProgressRing(
+                    fraction: t.fixtures.isEmpty ? 0 : played / t.fixtures.length,
+                    center: '${t.fixtures.isEmpty ? 0 : played * 100 ~/ t.fixtures.length}%',
+                    caption: 'complete',
+                    size: 96,
+                  ),
+                  const SizedBox(width: 18),
+                  Expanded(
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Text('$played of ${t.fixtures.length} matches played', style: context.tt.titleMedium),
+                      const SizedBox(height: 12),
+                      Row(children: [
+                        Expanded(child: Stat('Teams', '${t.teams.length}', big: true)),
+                        Expanded(child: Stat('To play', '${t.fixtures.length - played}', big: true)),
+                        Expanded(child: Stat('Live', '${live.length}', big: true)),
+                      ]),
+                    ]),
+                  ),
+                ]),
+              ),
+              if (live.isNotEmpty) ...[const SectionHeader('Live now'), ...fixtureCards(live)],
+              const SizedBox(height: 12),
+              if (champ != null) championCard(),
+              Row(children: [
+                Expanded(
+                  child: GhostButton(
+                    label: 'Edit table',
+                    icon: Icons.edit_outlined,
+                    onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => TableEditScreen(tournamentId: t.id))),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(child: GhostButton(label: 'Detailed stats', icon: Icons.bar_chart_rounded, onPressed: () => go(5))),
+              ]),
+              const SectionHeader('Points table'),
+              pointsTable(),
+            ];
+          case 1:
+            return [SectionHeader('${t.teams.length} participating teams'), teamGrid(fixturesOnly: false)];
+          case 2:
+            return [
+              const SizedBox(height: 4),
+              StatGrid(columns: 2, [StatItem('Played', '$played'), StatItem('Remaining', '${t.fixtures.length - played}')]),
+              const SizedBox(height: 12),
+              if (knockouts.isNotEmpty) knockoutButton()!,
+              SectionHeader('Fixtures', action: '+ Add fixture', onAction: () => editFixture(context, t)),
+              if (t.fixtures.isEmpty) const EmptyState(icon: Icons.event_note_rounded, title: 'No fixtures yet', message: 'Add scheduled fixtures for this tournament.'),
+              ...fixtureCards(t.fixtures),
+            ];
+          case 3:
+            final view = BracketBuilder.build(t, sessionOf);
+            return [
+              const SizedBox(height: 4),
+              if (champ != null) championCard(),
+              if (view.leagueRemaining > 0)
+                Note('${view.leagueRemaining} league ${view.leagueRemaining == 1 ? 'match' : 'matches'} still to be decided. The line-up is projected from the current table and can change.'),
+              const SizedBox(height: 10),
+              if (knockouts.isNotEmpty) knockoutButton()!,
+              for (final round in view.rounds) ...[
+                SectionHeader(round.title),
+                for (final m in round.matches) _BracketCard(t: t, m: m, sessionOf: sessionOf, logo: (id, name) => _logo(app, id, name, 30)),
+              ],
+            ];
+          case 4:
+            return [
+              const SizedBox(height: 4),
+              StatGrid([StatItem('Played', '$played'), StatItem('Teams', '${t.teams.length}'), StatItem('Fixtures', '${t.fixtures.length}')]),
+              const SectionHeader('Points table'),
+              pointsTable(),
+            ];
+          case 5:
+            return _leaderboards(app, t);
+          default:
+            return [const SizedBox(height: 4), details()];
+        }
+      },
+    );
+  }
+
+  List<Widget> _leaderboards(AppController app, Tournament t) {
+    final players = app.tournamentStats(t);
+    const labels = ['Batting', 'Bowling', 'Fielding', 'MVP', 'Hall of Fame'];
+    final rows = <(String, PlayerStats, String, String)>[];
+    if (_board == 4) {
+      for (final h in HallOfFame.build(players)) {
+        final p = players.where((x) => x.key == h.playerKey).firstOrNull;
+        if (p != null) rows.add(('★', p, h.value, h.title));
+      }
+    } else {
+      final list = [Leaderboards.batting, Leaderboards.bowling, Leaderboards.fielding, Leaderboards.mvp][_board](players);
+      for (final (i, p) in list.take(50).indexed) {
+        final (value, detail) = switch (_board) {
+          0 => ('${p.runs} runs', '${p.innings} inns, HS ${p.highScoreText}, avg ${Fmt.sig3(p.battingAverage)}, SR ${Fmt.sig3(p.strikeRate)}'),
+          1 => ('${p.wickets} wkts', '${p.oversText} ov, ${p.maidens} maidens, econ ${Fmt.opt(p.economy)}, best ${p.bestBowlingText}'),
+          2 => ('${p.fielding}', '${p.catches} catches, ${p.stumpings} stumpings, ${p.runOuts} run-outs'),
+          _ => ('${p.mvpPoints} pts', '${p.matches} matches, ${p.runs} runs, ${p.wickets} wkts, ${p.fielding} fielding'),
+        };
+        rows.add(('${i + 1}', p, value, detail));
+      }
+    }
+    return [
+      SizedBox(
+        height: 48,
+        child: ListView(scrollDirection: Axis.horizontal, children: [
+          for (final (i, l) in labels.indexed)
+            Padding(
+              padding: const EdgeInsets.only(right: 8),
+              child: ChoiceChip(label: Text(l), selected: _board == i, showCheckmark: false, onSelected: (_) => setState(() => _board = i)),
+            ),
+        ]),
+      ),
+      if (rows.isEmpty) const EmptyState(icon: Icons.bar_chart_rounded, title: 'No stats yet', message: 'Complete tournament matches to fill these leaderboards.'),
+      for (final (rank, p, value, detail) in rows)
+        Padding(
+          padding: const EdgeInsets.only(bottom: 10),
+          child: AppCard(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+            onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => PlayerStatsScreen(player: p))),
+            child: Row(children: [
+              SizedBox(width: 26, child: Text(rank, style: context.tt.titleSmall)),
+              Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text(p.name, style: context.tt.titleSmall), Text(detail, style: context.tt.bodySmall)])),
+              const SizedBox(width: 8),
+              Text(value, style: context.tt.titleMedium?.copyWith(color: context.cs.primary)),
+            ]),
+          ),
+        ),
+      if (_board == 3 && rows.isNotEmpty)
+        const Note('Points: 1 per run, +1 per four, +2 per six, 25 per wicket, 10 per maiden, 10 per catch, stumping or run-out.'),
+    ];
+  }
+}
+
+/// Two-column grid whose cells size themselves.
+class StatelessGrid extends StatelessWidget {
+  const StatelessGrid({super.key, required this.children});
+  final List<Widget> children;
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+        builder: (context, box) => Wrap(spacing: 10, runSpacing: 10, children: [for (final c in children) SizedBox(width: (box.maxWidth - 10) / 2, child: c)]),
+      );
+}
+
+typedef _Logo = Widget Function(String id, String name);
+
+class _PointsTable extends StatelessWidget {
+  const _PointsTable({required this.t, required this.sessionOf, required this.logo});
+  final Tournament t;
+  final SessionOf sessionOf;
+  final _Logo logo;
+  @override
+  Widget build(BuildContext context) {
+    final rows = TournamentLogic.standings(t, sessionOf);
+    final tt = context.tt;
+    Widget c(String s, {double w = 22, TextStyle? style}) => SizedBox(width: w, child: Text(s, textAlign: TextAlign.center, maxLines: 1, style: style ?? tt.bodySmall));
+    return AppCard(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [
+          const SizedBox(width: 18),
+          Expanded(child: Text('TEAM', style: tt.labelSmall)),
+          for (final h in ['P', 'W', 'L', 'T']) c(h, style: tt.labelSmall),
+          c('NRR', w: 50, style: tt.labelSmall),
+          c('PTS', w: 32, style: tt.labelSmall),
+        ]),
+        const Divider(height: 16),
+        for (final (i, s) in rows.indexed)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 8),
+            child: Row(children: [
+              SizedBox(width: 18, child: Text('${i + 1}', style: tt.labelMedium?.copyWith(color: i == 0 ? context.cs.primary : null))),
+              Expanded(
+                child: Row(children: [
+                  logo(s.teamId, _teamName(t, s.teamId)),
+                  const SizedBox(width: 6),
+                  Expanded(child: Text(_teamName(t, s.teamId), maxLines: 1, overflow: TextOverflow.ellipsis, style: tt.titleSmall?.copyWith(fontSize: 13))),
+                ]),
+              ),
+              c('${s.played}'),
+              c('${s.won}'),
+              c('${s.lost}'),
+              c('${s.tied}'),
+              c('${s.netRunRate >= 0 ? '+' : ''}${s.netRunRate.toStringAsFixed(3)}', w: 50),
+              c('${s.points}', w: 32, style: tt.titleSmall?.copyWith(color: context.cs.primary)),
+            ]),
+          ),
+        const Divider(height: 16),
+        Text('P played · W won · L lost · T tied · NRR net run rate · PTS points', style: tt.labelSmall),
+      ]),
     );
   }
 }
 
-class _Table extends StatelessWidget {
-  const _Table({required this.t, required this.sessionOf, required this.readOnly});
+String _footer(Tournament t, Fixture f, MatchSession? s, SessionOf sessionOf, bool readOnly) {
+  if (f.noResult) return 'No result';
+  if (s == null) return (readOnly && f.matchId != null) ? 'Score not available in this public listing' : '';
+  if (TournamentLogic.isDecided(f, s)) return s.resultText() ?? 'Match completed';
+  final target = s.currentState.setup.target;
+  if (s.status != MatchStatus.inningsBreak && target != null) {
+    final need = target - s.currentState.totalRuns;
+    final left = s.currentState.rules.maxBallsPerInnings - s.currentState.legalBalls;
+    return 'Need ${need < 0 ? 0 : need} from ${left < 0 ? 0 : left} balls';
+  }
+  return 'Match in progress';
+}
+
+class _FixtureCard extends StatelessWidget {
+  const _FixtureCard({required this.t, required this.f, required this.sessionOf, required this.readOnly, required this.logo, this.onOpenPublic});
   final Tournament t;
+  final Fixture f;
   final SessionOf sessionOf;
   final bool readOnly;
+  final _Logo logo;
+  final void Function(Fixture)? onOpenPublic;
 
   @override
   Widget build(BuildContext context) {
     final app = context.read<AppController>();
-    final rows = TournamentLogic.standings(t, sessionOf);
-    String name(String id) => t.teams.where((x) => x.id == id).firstOrNull?.name ?? '?';
-    final tt = context.tt;
-    Widget c(String s, {double w = 30, TextStyle? style}) => SizedBox(width: w, child: Text(s, textAlign: TextAlign.center, style: style ?? tt.bodyMedium));
-    return ListView(padding: const EdgeInsets.fromLTRB(20, 12, 20, 40), children: [
-      AppCard(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-        child: Column(children: [
-          Row(children: [
-            const SizedBox(width: 22),
-            Expanded(child: Text('TEAM', style: tt.labelSmall)),
-            c('P', style: tt.labelSmall), c('W', style: tt.labelSmall), c('L', style: tt.labelSmall), c('PTS', w: 34, style: tt.labelSmall), c('NRR', w: 54, style: tt.labelSmall),
+    final s = sessionOf(f);
+    final decided = TournamentLogic.isDecided(f, s);
+    final live = _isLive(f, s);
+    final winner = TournamentLogic.fixtureWinnerIn(t, f, sessionOf);
+    final autoFinal = f.noResult && f.stage == Stage.finalMatch && f.winnerOverride == null;
+    final schedule = [f.scheduledDate, f.scheduledTime, f.venue].where((x) => x.isNotEmpty).join(' · ');
+    final footer = _footer(t, f, s, sessionOf, readOnly);
+    final label = 'Match ${f.number}${f.stage == Stage.league ? '' : ' · ${f.stage}'}';
+
+    Widget side(String id) => Padding(
+          padding: const EdgeInsets.symmetric(vertical: 4),
+          child: Row(children: [
+            logo(id, _teamName(t, id)),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(_teamName(t, id), maxLines: 1, overflow: TextOverflow.ellipsis,
+                  style: context.tt.titleSmall?.copyWith(color: winner == id ? context.cs.primary : null)),
+            ),
+            if (winner == id) Padding(padding: const EdgeInsets.only(right: 6), child: Icon(Icons.emoji_events_rounded, size: 16, color: context.hz.gold)),
+            Text(fixtureScore(s, _teamName(t, id)) ?? '', style: context.tt.titleSmall),
           ]),
-          const Divider(height: 16),
-          for (final (i, s) in rows.indexed)
-            InkWell(
-              onTap: readOnly ? null : () => _edit(context, app, s),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(vertical: 9),
-                child: Row(children: [
-                  SizedBox(width: 22, child: Text('${i + 1}', style: tt.labelMedium?.copyWith(color: i < 2 ? context.cs.primary : null))),
-                  Expanded(child: Text(name(s.teamId), style: tt.titleSmall, overflow: TextOverflow.ellipsis)),
-                  c('${s.played}'), c('${s.won}'), c('${s.lost}'),
-                  c('${s.points}', w: 34, style: tt.titleSmall?.copyWith(color: context.cs.primary)),
-                  c((s.netRunRate >= 0 ? '+' : '') + s.netRunRate.toStringAsFixed(2), w: 54),
+        );
+
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: AppCard(
+        onTap: readOnly ? () => onOpenPublic?.call(f) : (s != null ? () => _play(context, app) : null),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Row(children: [
+            Expanded(child: Text(label.toUpperCase(), style: context.tt.labelSmall)),
+            if (live)
+              const Pill('LIVE', dot: true, color: _liveRed)
+            else
+              Pill(f.noResult ? 'NO RESULT' : (decided ? 'COMPLETED' : 'UPCOMING'), color: context.cs.onSurfaceVariant),
+          ]),
+          const SizedBox(height: 8),
+          side(f.teamAId),
+          side(f.teamBId),
+          if (schedule.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 6), child: Text(schedule, style: context.tt.bodySmall)),
+          if (footer.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 6), child: Text(footer, style: context.tt.bodySmall?.copyWith(color: context.cs.primary))),
+          if (!readOnly) ...[
+            const SizedBox(height: 8),
+            Row(children: [
+              TextButton(onPressed: () => editFixture(context, t, f), child: const Text('Edit')),
+              TextButton(
+                onPressed: () async {
+                  if (f.noResult) {
+                    app.setNoResult(t.id, f.number, false);
+                  } else if (await confirm(context, title: 'Mark as no result?', message: 'Both teams get 1 point and the match does not count towards net run rate.', ok: 'Mark')) {
+                    app.setNoResult(t.id, f.number, true);
+                  }
+                },
+                child: Text(f.noResult ? 'Undo no result' : 'No result'),
+              ),
+              const Spacer(),
+              FilledButton(
+                onPressed: (f.noResult && s == null) ? null : () => _play(context, app),
+                child: Text(s == null ? 'Start' : (decided ? 'Scorecard' : 'Continue')),
+              ),
+            ]),
+            if (f.stage != Stage.league && decided) ...[
+              if (autoFinal && winner != null) Text('Winner is the table topper. Tap a team to change it.', style: context.tt.bodySmall),
+              if (winner == null || f.winnerOverride != null || autoFinal) ...[
+                const SizedBox(height: 6),
+                Wrap(spacing: 8, runSpacing: 6, children: [
+                  for (final id in [f.teamAId, f.teamBId])
+                    ChoiceChip(
+                      label: Text('Winner: ${_teamName(t, id)}'),
+                      selected: winner == id,
+                      showCheckmark: false,
+                      onSelected: (_) => app.setWinnerOverride(t.id, f.number, f.winnerOverride == id ? null : id),
+                    ),
                 ]),
+              ],
+            ],
+          ],
+        ]),
+      ),
+    );
+  }
+
+  void _play(BuildContext context, AppController app) => playFixture(context, app, t, f);
+}
+
+/// Opens a fixture's match, or asks who bats first and starts it.
+void playFixture(BuildContext context, AppController app, Tournament t, Fixture f) {
+  final id = f.matchId;
+  if (id != null) {
+    final m = app.savedMatches.where((x) => x.id == id).firstOrNull;
+    if (m != null) {
+      openMatch(context, m);
+    } else {
+      showToast(context, "That match isn't on this phone. Sync to get it.");
+    }
+    return;
+  }
+  showModalBottomSheet<void>(
+    context: context,
+    builder: (c) => SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
+        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Text('Who bats first?', style: c.tt.titleLarge),
+          const SizedBox(height: 14),
+          for (final (label, bFirst) in [(_teamName(t, f.teamAId), false), (_teamName(t, f.teamBId), true)])
+            Padding(
+              padding: const EdgeInsets.only(bottom: 10),
+              child: PrimaryButton(
+                label: label,
+                onPressed: () {
+                  Navigator.pop(c);
+                  final err = app.startFixture(t.id, f.number, teamBBatsFirst: bFirst);
+                  if (err != null) {
+                    showToast(context, err);
+                    return;
+                  }
+                  Navigator.push(context, MaterialPageRoute(builder: (_) => const LineupScreen(secondInnings: false)));
+                },
               ),
             ),
         ]),
       ),
-      if (!readOnly) Padding(padding: const EdgeInsets.only(top: 10), child: Text('Tap a team to adjust its points or NRR by hand.', style: tt.bodySmall)),
-    ]);
-  }
+    ),
+  );
+}
 
-  Future<void> _edit(BuildContext context, AppController app, Standing s) async {
-    final adj = t.adjustments[s.teamId];
-    final pts = TextEditingController(text: '${adj?.points ?? 0}');
-    final nrr = TextEditingController(text: adj?.netRunRate?.toString() ?? '');
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (c) => AlertDialog(
-        title: Text(t.teams.where((x) => x.id == s.teamId).firstOrNull?.name ?? 'Team'),
-        content: Column(mainAxisSize: MainAxisSize.min, children: [
-          TextField(controller: pts, keyboardType: const TextInputType.numberWithOptions(signed: true), decoration: const InputDecoration(labelText: 'Points added / removed')),
-          const SizedBox(height: 12),
-          TextField(controller: nrr, keyboardType: const TextInputType.numberWithOptions(signed: true, decimal: true), decoration: const InputDecoration(labelText: 'NRR override (blank = automatic)')),
+/// Add a scheduled fixture, or edit one's date, time and venue.
+Future<void> editFixture(BuildContext context, Tournament t, [Fixture? f]) async {
+  final app = context.read<AppController>();
+  var a = f?.teamAId ?? t.teams.first.id;
+  var b = f?.teamBId ?? t.teams[1].id;
+  var date = f?.scheduledDate ?? '';
+  var time = f?.scheduledTime ?? '';
+  final venue = TextEditingController(text: f?.venue ?? '');
+  String? error;
+  await showDialog<void>(
+    context: context,
+    builder: (c) => StatefulBuilder(builder: (c, set) {
+      Widget pick(String label, String value, String? exclude, ValueChanged<String> on) => DropdownButtonFormField<String>(
+            key: ValueKey('$label-$value-$exclude'),
+            value: value == exclude ? null : value,
+            isExpanded: true,
+            decoration: InputDecoration(labelText: label),
+            items: [for (final x in t.teams.where((x) => x.id != exclude)) DropdownMenuItem(value: x.id, child: Text(x.name, overflow: TextOverflow.ellipsis))],
+            onChanged: (v) => set(() => on(v!)),
+          );
+      return AlertDialog(
+        title: Text(f == null ? 'Add fixture' : 'Edit fixture'),
+        content: SingleChildScrollView(
+          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+            if (f == null) ...[
+              pick('Team A', a, null, (v) => a = v),
+              const SizedBox(height: 10),
+              pick('Team B', b, a, (v) => b = v),
+            ] else
+              Text('${_teamName(t, f.teamAId)} v ${_teamName(t, f.teamBId)}', style: c.tt.titleSmall),
+            const SizedBox(height: 10),
+            PickerField(
+              label: 'Date',
+              value: date,
+              onTap: () async {
+                final now = DateTime.now();
+                final d = await showDatePicker(context: c, initialDate: DateTime.tryParse(date) ?? now, firstDate: DateTime(2000), lastDate: DateTime(2100));
+                if (d != null) set(() => date = DateFormat('yyyy-MM-dd').format(d));
+              },
+              onClear: () => set(() => date = ''),
+            ),
+            const SizedBox(height: 10),
+            PickerField(
+              label: 'Start time',
+              value: time,
+              onTap: () async {
+                final v = await showTimePicker(context: c, initialTime: TimeOfDay.now());
+                if (v != null) set(() => time = '${v.hour.toString().padLeft(2, '0')}:${v.minute.toString().padLeft(2, '0')}');
+              },
+              onClear: () => set(() => time = ''),
+            ),
+            const SizedBox(height: 10),
+            TextField(controller: venue, decoration: const InputDecoration(labelText: 'Venue')),
+            if (error != null) Padding(padding: const EdgeInsets.only(top: 8), child: Text(error!, style: TextStyle(color: c.cs.error))),
+          ]),
+        ),
+        actions: [
+          if (f != null)
+            TextButton(
+              onPressed: () {
+                if (f.matchId != null) {
+                  set(() => error = 'This fixture is linked to a match and cannot be deleted.');
+                  return;
+                }
+                app.removeFixture(t.id, f.number);
+                Navigator.pop(c);
+              },
+              child: Text('Delete', style: TextStyle(color: c.cs.error)),
+            ),
+          TextButton(onPressed: () => Navigator.pop(c), child: const Text('Cancel')),
+          TextButton(
+            onPressed: () {
+              final err = app.saveFixture(t.id, number: f?.number, teamAId: a, teamBId: a == b ? '' : b, date: date, time: time, venue: venue.text);
+              if (err == null) {
+                Navigator.pop(c);
+              } else {
+                set(() => error = err);
+              }
+            },
+            child: const Text('Save'),
+          ),
+        ],
+      );
+    }),
+  );
+}
+
+/// A tap-to-pick value styled like a text field.
+class PickerField extends StatelessWidget {
+  const PickerField({super.key, required this.label, required this.value, required this.onTap, required this.onClear});
+  final String label, value;
+  final VoidCallback onTap, onClear;
+  @override
+  Widget build(BuildContext context) => InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(14),
+        child: InputDecorator(
+          isEmpty: value.isEmpty,
+          decoration: InputDecoration(labelText: label, suffixIcon: value.isEmpty ? null : IconButton(icon: const Icon(Icons.close_rounded), onPressed: onClear)),
+          child: Text(value),
+        ),
+      );
+}
+
+class _BracketCard extends StatelessWidget {
+  const _BracketCard({required this.t, required this.m, required this.sessionOf, required this.logo});
+  final Tournament t;
+  final BracketMatch m;
+  final SessionOf sessionOf;
+  final _Logo logo;
+  @override
+  Widget build(BuildContext context) {
+    final app = context.read<AppController>();
+    Widget slot(BracketSlot s) {
+      final dim = s.teamId == null || (m.decided && !s.isWinner);
+      return Padding(
+        padding: const EdgeInsets.symmetric(vertical: 8),
+        child: Row(children: [
+          s.teamId == null ? CircleAvatar(radius: 15, backgroundColor: context.cs.outlineVariant) : logo(s.teamId!, s.teamName ?? ''),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(s.teamName ?? s.label, maxLines: 1, overflow: TextOverflow.ellipsis,
+                  style: context.tt.titleSmall?.copyWith(color: dim ? context.cs.onSurfaceVariant : null)),
+              if (s.teamId != null && s.label.isNotEmpty) Text('${s.label} in the table', style: context.tt.labelSmall),
+            ]),
+          ),
+          if (s.score != null) Text(s.score!, style: context.tt.bodyMedium),
+          if (s.isWinner) Padding(padding: const EdgeInsets.only(left: 8), child: Text('WON', style: context.tt.labelSmall?.copyWith(color: context.cs.primary))),
         ]),
-        actions: [TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancel')), TextButton(onPressed: () => Navigator.pop(c, true), child: const Text('Save'))],
+      );
+    }
+
+    final f = t.fixtures.where((x) => x.number == m.fixtureNumber).firstOrNull;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: AppCard(
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Row(children: [
+            Expanded(child: Text(m.title, style: context.tt.titleSmall)),
+            Pill(m.projected ? 'PROJECTED' : (m.decided ? 'COMPLETED' : 'SCHEDULED'), color: m.projected ? context.cs.onSurfaceVariant : null),
+          ]),
+          slot(m.a),
+          const Divider(height: 1),
+          slot(m.b),
+          if (f != null) Align(alignment: Alignment.centerRight, child: TextButton(onPressed: () => playFixture(context, app, t, f), child: const Text('Open match'))),
+        ]),
       ),
     );
-    if (ok == true) app.setAdjustment(t.id, s.teamId, int.tryParse(pts.text.trim()) ?? 0, double.tryParse(nrr.text.trim()));
+  }
+}
+
+/// One team inside your tournament: record and fixtures.
+class TournamentTeamScreen extends StatelessWidget {
+  const TournamentTeamScreen({super.key, required this.tournamentId, required this.teamId});
+  final String tournamentId, teamId;
+  @override
+  Widget build(BuildContext context) {
+    final app = context.watch<AppController>();
+    final t = app.tournamentById(tournamentId);
+    if (t == null) return const Scaffold(body: SizedBox.shrink());
+    final name = _teamName(t, teamId);
+    final table = TournamentLogic.standings(t, app.sessionOf);
+    final st = table.where((s) => s.teamId == teamId).firstOrNull;
+    final fixtures = t.fixtures.where((f) => f.teamAId == teamId || f.teamBId == teamId).toList();
+    final squad = app.teams.where((x) => x.id == teamId).firstOrNull;
+    return Scaffold(
+      appBar: AppBar(title: Text(name)),
+      body: ListView(padding: const EdgeInsets.fromLTRB(20, 4, 20, 40), children: [
+        AppCard(
+          child: Row(children: [
+            TeamAvatar(name: name, logo: app.images.teamLogo(teamId), size: 68),
+            const SizedBox(width: 14),
+            Expanded(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(name, style: context.tt.headlineSmall),
+                Text('${fixtures.length} fixtures in ${t.name}', style: context.tt.bodySmall),
+              ]),
+            ),
+          ]),
+        ),
+        const SizedBox(height: 12),
+        StatGrid([
+          StatItem('Played', '${st?.played ?? 0}'),
+          StatItem('Won', '${st?.won ?? 0}'),
+          StatItem('Points', '${st?.points ?? 0}'),
+          StatItem('Runs for', '${st?.runsFor ?? 0}'),
+          StatItem('Runs against', '${st?.runsAgainst ?? 0}'),
+          StatItem('NRR', (st?.netRunRate ?? 0).toStringAsFixed(3)),
+        ]),
+        const SectionHeader('Tournament record'),
+        AppCard(
+          child: Column(children: [
+            InfoLine('Position', '${table.indexWhere((s) => s.teamId == teamId) + 1} of ${t.teams.length}'),
+            InfoLine('Lost', '${st?.lost ?? 0}'),
+            InfoLine('Tied', '${st?.tied ?? 0}'),
+            InfoLine('No results', '${st?.noResults ?? 0}'),
+          ]),
+        ),
+        if (squad != null) ...[
+          const SectionHeader('Squad'),
+          AppCard(child: Wrap(spacing: 8, runSpacing: 8, children: [for (final p in squad.players) Chip(label: Text(p))])),
+        ],
+        const SectionHeader('Fixtures'),
+        for (final f in fixtures)
+          _FixtureCard(t: t, f: f, sessionOf: app.sessionOf, readOnly: false, logo: (id, n) => TeamAvatar(name: n, logo: app.images.teamLogo(id), size: 34)),
+      ]),
+    );
+  }
+}
+
+/// Manual corrections to points and net run rate.
+class TableEditScreen extends StatefulWidget {
+  const TableEditScreen({super.key, required this.tournamentId});
+  final String tournamentId;
+  @override
+  State<TableEditScreen> createState() => _TableEditScreenState();
+}
+
+class _TableEditScreenState extends State<TableEditScreen> {
+  late final Tournament? _t = context.read<AppController>().tournamentById(widget.tournamentId);
+  late final Map<String, (TextEditingController, TextEditingController)> _fields = {
+    for (final x in _t?.teams ?? const <TournamentTeam>[])
+      x.id: (
+        TextEditingController(text: '${_t!.adjustments[x.id]?.points ?? 0}'),
+        TextEditingController(text: _t!.adjustments[x.id]?.netRunRate?.toString() ?? ''),
+      ),
+  };
+
+  @override
+  Widget build(BuildContext context) {
+    final app = context.read<AppController>();
+    final t = _t;
+    if (t == null) return const Scaffold(body: SizedBox.shrink());
+    return Scaffold(
+      appBar: AppBar(title: const Text('Edit points table')),
+      body: ListView(padding: const EdgeInsets.fromLTRB(20, 4, 20, 40), children: [
+        const Note('The points adjustment is added to the automatic points (use a minus sign to deduct). Leave net run rate blank to keep the automatic value.'),
+        const SizedBox(height: 12),
+        for (final x in t.teams)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 12),
+            child: AppCard(
+              child: Column(children: [
+                Row(children: [TeamAvatar(name: x.name, logo: app.images.teamLogo(x.id), size: 34), const SizedBox(width: 10), Expanded(child: Text(x.name, style: context.tt.titleMedium))]),
+                const SizedBox(height: 12),
+                TextField(controller: _fields[x.id]!.$1, keyboardType: const TextInputType.numberWithOptions(signed: true), decoration: const InputDecoration(labelText: 'Points adjustment, like 2 or -1')),
+                const SizedBox(height: 10),
+                TextField(controller: _fields[x.id]!.$2, keyboardType: const TextInputType.numberWithOptions(signed: true, decimal: true), decoration: const InputDecoration(labelText: 'Net run rate (blank = automatic)')),
+              ]),
+            ),
+          ),
+        PrimaryButton(
+          label: 'Save table',
+          onPressed: () {
+            for (final x in t.teams) {
+              app.setAdjustment(t.id, x.id, int.tryParse(_fields[x.id]!.$1.text.trim()) ?? 0, double.tryParse(_fields[x.id]!.$2.text.trim()));
+            }
+            Navigator.pop(context);
+          },
+        ),
+      ]),
+    );
   }
 }

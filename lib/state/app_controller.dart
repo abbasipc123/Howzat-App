@@ -287,7 +287,7 @@ class AppController extends ChangeNotifier {
     final u = RegisteredTeam(saved.id, saved.name, [...saved.players, added.name],
         code: saved.code, playerCodes: [for (var i = 0; i < saved.players.length; i++) saved.playerCode(i), code]);
     teamStore.save(u);
-    sync.markItemPending(u.id, EntityType.team);
+    if (!u.isImported) sync.markItemPending(u.id, EntityType.team);
     _shareTeam(u);
     teams = teamStore.list();
   }
@@ -778,6 +778,81 @@ class AppController extends ChangeNotifier {
       updateTournament(tid, (t) => _copy(t, fixtures: [for (final f in t.fixtures) f.number == number ? _fx(f, winner: winnerTeamId) : f]));
 
   void addFixtures(String tid, List<Fixture> add) => updateTournament(tid, (t) => _copy(t, fixtures: [...t.fixtures, ...add]));
+
+  /// Checks date (YYYY-MM-DD) and time (HH:MM, 24-hour); both optional.
+  String? _checkSchedule(String date, String time) {
+    if (date.isNotEmpty && DateTime.tryParse(date) == null) return 'Enter the date as YYYY-MM-DD.';
+    if (time.isNotEmpty && !RegExp(r'^([01]\d|2[0-3]):[0-5]\d$').hasMatch(time)) return 'Enter the time as HH:MM in 24-hour format.';
+    return null;
+  }
+
+  /// Adds a fixture ([number] null) or changes an existing one's schedule. Returns an error or null.
+  String? saveFixture(String tid, {int? number, String teamAId = '', String teamBId = '', String date = '', String time = '', String venue = ''}) {
+    final t = tournamentById(tid);
+    if (t == null) return 'Tournament not found.';
+    final d = date.trim(), tm = time.trim(), v = venue.trim();
+    final err = _checkSchedule(d, tm);
+    if (err != null) return err;
+    if (number == null) {
+      if (teamAId == teamBId || !t.teams.any((x) => x.id == teamAId) || !t.teams.any((x) => x.id == teamBId)) return 'Choose two different teams.';
+      final next = t.fixtures.fold<int>(0, (a, f) => max(a, f.number)) + 1;
+      addFixtures(tid, [Fixture(number: next, teamAId: teamAId, teamBId: teamBId, scheduledDate: d, scheduledTime: tm, venue: v)]);
+    } else {
+      updateTournament(tid, (t) => _copy(t, fixtures: [
+            for (final f in t.fixtures)
+              f.number != number
+                  ? f
+                  : Fixture(
+                      number: f.number, teamAId: f.teamAId, teamBId: f.teamBId, matchId: f.matchId, stage: f.stage, noResult: f.noResult,
+                      winnerOverride: f.winnerOverride, scheduledDate: d, scheduledTime: tm, venue: v),
+          ]));
+    }
+    return null;
+  }
+
+  /// Player stats from the matches linked to one tournament.
+  List<PlayerStats> tournamentStats(Tournament t) {
+    final ids = t.fixtures.map((f) => f.matchId).whereType<String>().toSet();
+    return StatsCalculator.compute(
+      myMatchInputs.where((m) => ids.contains(m.id)).toList(),
+      const [],
+      StatsFilter(teamNames: t.teams.map((x) => x.name).toSet()),
+    );
+  }
+
+  // ---------------------------------------------------------------- public teams in setup
+  /// Other people's public teams; an empty query lists the newest.
+  Future<List<PublicTeam>> searchPublicTeams(String query) async {
+    if (!publicDir.available) return [];
+    final mine = _uid;
+    return (await publicDir.searchTeams(query)).where((t) => t.ownerUid != mine).toList();
+  }
+
+  static String importedTeamId(PublicTeam t) =>
+      '${RegisteredTeam.importedPrefix}${t.docId.replaceAll('_', '-').replaceAll(RegExp(r'[^A-Za-z0-9-]'), '')}';
+
+  /// Saves a local copy of a public team so it can be used in a match or tournament.
+  /// The copy keeps the team's and players' ids, and is never shared or synced as your own.
+  RegisteredTeam? importPublicTeam(PublicTeam team) {
+    final kept = [for (var i = 0; i < team.players.length; i++) if (team.players[i].trim().isNotEmpty) i];
+    if (kept.length < 2) return null;
+    final copy = RegisteredTeam(
+      importedTeamId(team),
+      team.name,
+      [for (final i in kept) team.players[i].trim()],
+      code: team.code,
+      playerCodes: [for (final i in kept) i < team.playerCodes.length ? team.playerCodes[i] : ''],
+    );
+    try {
+      teamStore.save(copy);
+      final logo = team.logoBase64;
+      if (logo != null) images.writeBase64('team_${copy.id}', logo.replaceAll(RegExp(r'\s'), ''), 0);
+    } catch (_) {
+      return null;
+    }
+    refresh();
+    return teams.where((t) => t.id == copy.id).firstOrNull;
+  }
 
   void removeFixture(String tid, int number) =>
       updateTournament(tid, (t) => _copy(t, fixtures: t.fixtures.where((f) => f.number != number).toList()));
