@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 import '../core/theme/app_theme.dart';
 import '../state/app_controller.dart';
 import 'account_screen.dart';
+import 'profile_button.dart';
 import 'home_screen.dart';
 import 'matches_screen.dart';
 import 'discover_screen.dart';
@@ -21,11 +22,23 @@ class _ShellState extends State<Shell> {
 
   @override
   Widget build(BuildContext context) {
-    context.watch<AppController>();
-    final pages = [HomeScreen(onNavigate: go), const MatchesScreen(), const TournamentsScreen(), const DiscoverScreen(), const TeamsScreen(), const AccountScreen()];
+    final app = context.watch<AppController>();
+    final notice = app.takeNotice();
+    if (notice != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(notice)));
+      });
+    }
+    final pages = [HomeScreen(onNavigate: go), const MatchesScreen(), const TournamentsScreen(), const DiscoverScreen(), const TeamsScreen()];
     return Scaffold(
       extendBody: true,
-      body: SafeArea(bottom: false, child: IndexedStack(index: _i, children: pages)),
+      body: SafeArea(
+        bottom: false,
+        child: Stack(children: [
+          IndexedStack(index: _i, children: pages),
+          const Positioned(top: 10, right: 16, child: ProfileButton()),
+        ]),
+      ),
       bottomNavigationBar: ClipRect(
         child: Container(
           decoration: BoxDecoration(
@@ -44,7 +57,6 @@ class _ShellState extends State<Shell> {
                 NavigationDestination(icon: Icon(Icons.emoji_events_outlined), selectedIcon: Icon(Icons.emoji_events_rounded), label: 'Cups'),
                 NavigationDestination(icon: Icon(Icons.explore_outlined), selectedIcon: Icon(Icons.explore_rounded), label: 'Discover'),
                 NavigationDestination(icon: Icon(Icons.groups_outlined), selectedIcon: Icon(Icons.groups_rounded), label: 'Teams'),
-                NavigationDestination(icon: Icon(Icons.person_outline_rounded), selectedIcon: Icon(Icons.person_rounded), label: 'Account'),
               ],
             ),
           ),

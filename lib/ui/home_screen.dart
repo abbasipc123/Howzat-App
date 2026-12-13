@@ -12,6 +12,8 @@ import 'stats_screen.dart';
 import 'manual_entry_screen.dart';
 import 'clubs_screen.dart';
 import 'profile_screen.dart';
+import 'account_screen.dart';
+import 'scoring_screen.dart';
 
 class HomeScreen extends StatelessWidget {
   const HomeScreen({super.key, required this.onNavigate});
@@ -43,7 +45,8 @@ class HomeScreen extends StatelessWidget {
               Text('Score every ball.', style: context.tt.bodySmall),
             ]),
           ),
-          _SyncChip(onTap: () => onNavigate(5)),
+          _SyncChip(onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const AccountScreen()))),
+          const SizedBox(width: 52), // room for the profile button
         ]),
         const SizedBox(height: 22),
 
@@ -91,6 +94,33 @@ class HomeScreen extends StatelessWidget {
               ),
             ),
         ]),
+
+        if (app.scorerInvites.isNotEmpty) ...[
+          const SectionHeader('Invited to score'),
+          for (final m in app.scorerInvites)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 12),
+              child: AppCard(
+                borderColor: cs.primary.withOpacity(0.4),
+                child: Row(children: [
+                  Icon(Icons.group_add_rounded, color: cs.primary),
+                  const SizedBox(width: 12),
+                  Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text(m.title, style: context.tt.titleSmall), Text(m.summary, style: context.tt.bodySmall)])),
+                  FilledButton(
+                    onPressed: () {
+                      final err = app.scoreAsSecondPhone(m);
+                      if (err != null) {
+                        showToast(context, err);
+                        return;
+                      }
+                      Navigator.push(context, MaterialPageRoute(builder: (_) => const ScoringScreen())).then((_) => app.closeMatch());
+                    },
+                    child: const Text('Score'),
+                  ),
+                ]),
+              ),
+            ),
+        ],
 
         if (live.isNotEmpty) ...[
           SectionHeader('In progress', action: live.length > 1 ? 'View all' : null, onAction: () => onNavigate(1)),

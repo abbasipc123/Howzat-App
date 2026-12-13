@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:math';
 import 'package:flutter/foundation.dart';
@@ -58,8 +59,9 @@ class AppController extends ChangeNotifier {
     final pub = PublicDirectory(available: firebaseReady, logoDir: Directory(p('logos')), prefs: prefs);
     c = AppController._(auth, matches, teams, tournaments, clubs, manual, images, sync, pub, prefs, root.path);
     sync.addListener(c.notifyListeners);
-    auth.addListener(c.notifyListeners);
+    auth.addListener(c._onAuth);
     c.refresh();
+    c._onAuth();
     return c;
   }
 
@@ -311,6 +313,7 @@ class AppController extends ChangeNotifier {
     pendingSetup = null;
     _persist();
     _linkPendingFixture(activeMatchId!);
+    _restartWatch();
     notifyListeners();
     return null;
   }
@@ -319,14 +322,25 @@ class AppController extends ChangeNotifier {
     session = m.session;
     activeMatchId = m.id;
     message = null;
+    _restartWatch();
     notifyListeners();
   }
 
-  void closeMatch() {
+  void closeMatch({String? notice}) {
+    if (scoringAsSecondPhone) _handBackScoring();
     session = null;
     activeMatchId = null;
     message = null;
+    _notice = notice;
+    _restartWatch();
     refresh();
+  }
+
+  String? _notice;
+  String? takeNotice() {
+    final n = _notice;
+    _notice = null;
+    return n;
   }
 
   void deleteMatch(String id) {
@@ -376,6 +390,12 @@ class AppController extends ChangeNotifier {
   void _persist() {
     final id = activeMatchId, s = session;
     if (id == null || s == null) return;
+    if (scoringAsSecondPhone && id == secondPhoneMatchId) {
+      // The match belongs to the camera phone's account: send the score there, keep nothing here.
+      _secondPhoneSession = s;
+      _shareMatch(id, s);
+      return;
+    }
     try {
       matchStore.save(id, s);
       sync.markItemPending(id, EntityType.match);
@@ -416,7 +436,13 @@ class AppController extends ChangeNotifier {
   void _shareMatch(String id, MatchSession s) {
     final u = _uid;
     if (u == null || !publicDir.sharingEnabled) return;
-    publicDir.shareMatch(u, id, s);
+    _lastShareAt = DateTime.now().millisecondsSinceEpoch;
+    if (scoringAsSecondPhone && id == secondPhoneMatchId) {
+      // Scoring somebody else's match: only the score is saved, to their public copy.
+      publicDir.shareMatchAsScorer(id, s, deviceId);
+    } else {
+      publicDir.shareMatch(u, id, s);
+    }
   }
 
   /// After sign-in: puts everything on this phone into the public directory (tournaments are always public).
@@ -476,6 +502,188 @@ class AppController extends ChangeNotifier {
       usernameMessage = e.toString().replaceFirst('Bad state: ', '').replaceFirst('Invalid argument(s): ', '');
     }
     notifyListeners();
+  }
+
+
+  // ---------------------------------------------------------------- second scorer (two phones, one match)
+  static const _heartbeatMs = 30000, _freshMs = 90000;
+  final String deviceId = _uuid();
+  bool scoringAsSecondPhone = false;
+  bool otherPhoneScoring = false;
+  String? secondScorerName, secondScorerMessage, secondPhoneMatchId;
+  List<PublicMatch> scorerInvites = [];
+  MatchSession? _secondPhoneSession;
+  bool _claimSeen = false;
+  int _lastShareAt = 0, _lastRemoteAt = 0;
+  String? _lastAppliedEncoded, _watchKey, _invitesFor;
+  StreamSubscription<PublicMatch?>? _matchSub;
+  StreamSubscription<List<PublicMatch>>? _invitesSub;
+  Timer? _timer;
+
+  void _onAuth() {
+    _restartWatch();
+    final uid = _uid;
+    if (_invitesFor != uid) {
+      _invitesFor = uid;
+      _invitesSub?.cancel();
+      scorerInvites = [];
+      if (uid != null && publicDir.available) {
+        _invitesSub = publicDir.observeMatchesToScore(uid).listen((l) {
+          scorerInvites = l.where((m) => m.live && m.scorerUid == uid).toList();
+          notifyListeners();
+        }, onError: (_) {});
+      }
+    }
+    notifyListeners();
+  }
+
+  /// Watches the shared copy of the open match: second scorer changes, takeovers, heartbeat.
+  void _restartWatch() {
+    final id = activeMatchId, uid = _uid;
+    final key = '$id|$uid|${publicDir.sharingEnabled}|$scoringAsSecondPhone';
+    if (key == _watchKey) return;
+    _watchKey = key;
+    _matchSub?.cancel();
+    _timer?.cancel();
+    otherPhoneScoring = false;
+    secondScorerName = null;
+    if (id == null || uid == null || !publicDir.sharingEnabled || !publicDir.available) return;
+    final asScorer = scoringAsSecondPhone && id == secondPhoneMatchId;
+    final docId = asScorer ? id : publicDocId(uid, id);
+
+    _timer = Timer.periodic(const Duration(seconds: 3), (_) {
+      final now = DateTime.now().millisecondsSinceEpoch;
+      if (otherPhoneScoring && now - _lastRemoteAt > _freshMs) {
+        otherPhoneScoring = false;
+        notifyListeners();
+      }
+      if (scoringAsSecondPhone) {
+        final s = session;
+        if (s != null) {
+          _secondPhoneSession = s;
+          if (now - _lastShareAt > _heartbeatMs) _shareMatch(id, s);
+        }
+      }
+    });
+
+    _matchSub = publicDir.observeMatch(docId).listen((doc) {
+      if (doc == null) return;
+      final now = DateTime.now().millisecondsSinceEpoch;
+      if (asScorer) {
+        if (doc.scorerUid != uid) {
+          closeMatch(notice: 'You are no longer the scorer for this match.');
+        } else if (doc.scorerId == deviceId) {
+          _claimSeen = true;
+        } else if (_claimSeen) {
+          // Once our own claim has come back, any other writer means the camera phone took over.
+          closeMatch(notice: 'The camera phone took over scoring.');
+        }
+      } else {
+        secondScorerName = doc.scorerName.isEmpty ? null : doc.scorerName;
+        final other = doc.scorerId.isNotEmpty && doc.scorerId != deviceId && now - doc.publishedAt < _freshMs;
+        if (other) {
+          _lastRemoteAt = doc.publishedAt;
+          otherPhoneScoring = true;
+          _applyRemote(doc, id);
+        } else {
+          otherPhoneScoring = false;
+        }
+      }
+      notifyListeners();
+    }, onError: (_) {});
+  }
+
+  void _applyRemote(PublicMatch doc, String id) {
+    if (doc.encodedSession == _lastAppliedEncoded) return;
+    final r = MatchCodec.decode(doc.encodedSession);
+    if (r is! SessionApplied) return;
+    _lastAppliedEncoded = doc.encodedSession;
+    session = r.session;
+    try {
+      matchStore.save(id, r.session);
+      savedMatches = matchStore.list();
+    } catch (_) {}
+  }
+
+  void _handBackScoring() {
+    final id = secondPhoneMatchId, s = _secondPhoneSession;
+    scoringAsSecondPhone = false;
+    secondPhoneMatchId = null;
+    _secondPhoneSession = null;
+    _claimSeen = false;
+    if (id != null && s != null && publicDir.sharingEnabled) publicDir.shareMatchAsScorer(id, s, '');
+  }
+
+  /// Camera phone: lets the account with this username score the open match from another phone.
+  Future<void> addSecondScorer(String username) async {
+    final uid = _uid, id = activeMatchId, s = session;
+    if (uid == null) return _scorerMsg('Sign in first.');
+    if (!publicDir.available) return _scorerMsg('Online features are not available.');
+    if (id == null || s == null) return _scorerMsg('Open the match first.');
+    if (!publicDir.sharingEnabled) return _scorerMsg('Turn on sharing in Account first.');
+    final problem = Usernames.problem(username);
+    if (problem != null) return _scorerMsg(problem);
+    try {
+      final hit = await publicDir.findUsername(username);
+      if (hit == null) return _scorerMsg('No account has that username.');
+      if (hit.$1 == uid) return _scorerMsg('That is your own username.');
+      _shareMatch(id, s); // makes sure the public copy exists before it is updated
+      final err = await publicDir.setMatchScorer(publicDocId(uid, id), hit.$1, hit.$2);
+      if (err == null) {
+        secondScorerName = hit.$2;
+        _scorerMsg(null);
+      } else {
+        _scorerMsg('Could not add the scorer. Try again in a moment.');
+      }
+    } catch (_) {
+      _scorerMsg('Could not look that username up. Check your connection.');
+    }
+  }
+
+  void _scorerMsg(String? m) {
+    secondScorerMessage = m;
+    notifyListeners();
+  }
+
+  Future<void> removeSecondScorer() async {
+    final uid = _uid, id = activeMatchId;
+    if (uid == null || id == null) return;
+    final err = await publicDir.setMatchScorer(publicDocId(uid, id), '', '');
+    if (err == null) {
+      secondScorerName = null;
+      otherPhoneScoring = false;
+      notifyListeners();
+    }
+  }
+
+  /// The camera phone takes scoring back; the other phone sees this and stops.
+  void takeBackScoring() {
+    final id = activeMatchId, s = session;
+    if (id == null || s == null) return;
+    otherPhoneScoring = false;
+    _lastRemoteAt = 0;
+    _shareMatch(id, s);
+    notifyListeners();
+  }
+
+  /// Second phone: starts scoring a match the owner invited this account to score. Nothing is saved here.
+  String? scoreAsSecondPhone(PublicMatch match) {
+    final uid = _uid;
+    if (uid == null || match.scorerUid != uid) return 'You were not added as a scorer for this match.';
+    final s = match.session;
+    if (s == null) return 'That match could not be loaded.';
+    scoringAsSecondPhone = true;
+    secondPhoneMatchId = match.docId;
+    _secondPhoneSession = s;
+    _claimSeen = false;
+    _lastAppliedEncoded = match.encodedSession;
+    activeMatchId = match.docId;
+    session = s;
+    message = null;
+    _restartWatch();
+    _shareMatch(match.docId, s); // claims the match, so the camera phone switches to full screen
+    notifyListeners();
+    return null;
   }
 
   // ---------------------------------------------------------------- tournaments

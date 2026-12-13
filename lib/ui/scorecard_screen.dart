@@ -4,6 +4,8 @@ import 'package:share_plus/share_plus.dart';
 import '../core/theme/app_theme.dart';
 import '../core/ui/widgets.dart';
 import '../domain/scorecard_text.dart';
+import '../domain/insights.dart';
+import 'insights_screen.dart';
 import '../domain/session.dart';
 import '../state/app_controller.dart';
 
@@ -23,7 +25,7 @@ class ScorecardScreen extends StatelessWidget {
       child: Scaffold(
         appBar: AppBar(
           title: Text(ScorecardText.title(s), style: context.tt.titleMedium),
-          actions: [IconButton(icon: const Icon(Icons.ios_share_rounded), onPressed: () => Share.share(ScorecardText.build(s)))],
+          actions: [IconButton(icon: const Icon(Icons.insights_rounded), tooltip: 'Insights', onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => InsightsScreen(session: s)))), IconButton(icon: const Icon(Icons.ios_share_rounded), onPressed: () => Share.share(ScorecardText.build(s)))],
           bottom: TabBar(
             indicatorColor: context.cs.primary,
             labelColor: context.cs.primary,
@@ -44,6 +46,24 @@ class ScorecardScreen extends StatelessWidget {
                   Icon(Icons.emoji_events_rounded, color: context.hz.gold),
                   const SizedBox(width: 12),
                   Expanded(child: Text(s.resultText()!, style: context.tt.titleSmall)),
+                ]),
+              ),
+            ),
+          if (ManOfTheMatch.compute(s) != null)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
+              child: AppCard(
+                color: context.hz.gold.withOpacity(0.12),
+                borderColor: context.hz.gold.withOpacity(0.5),
+                padding: const EdgeInsets.all(14),
+                child: Row(children: [
+                  Icon(Icons.military_tech_rounded, color: context.hz.gold, size: 28),
+                  const SizedBox(width: 12),
+                  Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text('MAN OF THE MATCH', style: context.tt.labelSmall),
+                    Text(ManOfTheMatch.compute(s)!.playerName, style: context.tt.titleSmall),
+                    Text(ManOfTheMatch.compute(s)!.summary, style: context.tt.bodySmall),
+                  ])),
                 ]),
               ),
             ),

@@ -21,6 +21,9 @@ Tournaments (create, fixtures, points table, knockouts, no-result, manual table 
 ## Phase 3a added
 Stats (batting/bowling/fielding/MVP leaderboards, records, player profiles, period + public filters), past scores (manual entries), clubs + club stats, your profile (name/photo, local only), edit earlier deliveries.
 
-## Still to port (Phase 3b)
-Second scorer, man of the match / match insights + player photos in public teams,
+## Phase 3b added
+Second scorer (add by username, live two-phone scoring with take-over/take-back, invites on Home), man of the match, match insights (run chart, over by over, partnerships, required rate).
+
+## Still to port (Phase 4)
+Player photos in public teams,
 Facebook login, PDF/share-card images, Broadcast (RootEncoder / Facebook Live).

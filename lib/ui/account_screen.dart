@@ -4,6 +4,8 @@ import '../core/theme/app_theme.dart';
 import '../core/ui/widgets.dart';
 import '../state/app_controller.dart';
 import '../sync/sync_repository.dart';
+import '../sync/auth_repository.dart';
+import 'profile_screen.dart';
 
 class AccountScreen extends StatefulWidget {
   const AccountScreen({super.key});
@@ -21,9 +23,24 @@ class _AccountScreenState extends State<AccountScreen> {
   Widget build(BuildContext context) {
     final app = context.watch<AppController>();
     final user = app.auth.currentUser;
-    return ListView(padding: const EdgeInsets.fromLTRB(20, 16, 20, 120), children: [
-      Text('Account', style: context.tt.headlineMedium),
-      const SizedBox(height: 16),
+    return Scaffold(
+      appBar: AppBar(title: const Text('Account & settings')),
+      body: _body(context, app, user),
+    );
+  }
+
+  Widget _body(BuildContext context, AppController app, AccountUser? user) {
+    return ListView(padding: const EdgeInsets.fromLTRB(20, 8, 20, 60), children: [
+      AppCard(
+        onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ProfileScreen())),
+        child: Row(children: [
+          Icon(Icons.badge_outlined, color: context.cs.primary),
+          const SizedBox(width: 12),
+          Expanded(child: Text('Your profile (name & photo)', style: context.tt.titleSmall)),
+          Icon(Icons.chevron_right_rounded, color: context.cs.onSurfaceVariant),
+        ]),
+      ),
+      const SizedBox(height: 12),
       if (user == null) _signedOut(context, app) else _signedIn(context, app),
       if (app.accountMessage != null)
         Padding(

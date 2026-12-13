@@ -10,6 +10,8 @@ import '../domain/session.dart';
 import '../state/app_controller.dart';
 import 'lineup_screen.dart';
 import 'edit_balls_screen.dart';
+import 'insights_screen.dart';
+import '../domain/insights.dart';
 import 'scorecard_screen.dart';
 
 enum BallMode {
@@ -80,7 +82,13 @@ class _ScoringScreenState extends State<ScoringScreen> {
   Widget build(BuildContext context) {
     final app = context.watch<AppController>();
     final s = app.session;
-    if (s == null) return const Scaffold(body: SizedBox.shrink());
+    if (s == null) {
+      // The match was closed (for example the camera phone took over): leave this screen.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && Navigator.canPop(context)) Navigator.pop(context);
+      });
+      return const Scaffold(body: SizedBox.shrink());
+    }
     final rec = s.currentInnings;
     final st = rec.state;
     final bat = rec.setup.battingTeam, bowl = rec.setup.bowlingTeam;
@@ -103,6 +111,8 @@ class _ScoringScreenState extends State<ScoringScreen> {
         final b = st.bowlerStats[p.id];
         return b == null ? null : '${b.oversText(st.rules.ballsPerOver)}-${b.maidens}-${b.runsConceded}-${b.wickets}';
       });
+    } else if (app.otherPhoneScoring) {
+      body = _otherPhoneCard(context, app);
     } else {
       body = _pad(context, app, st, rec);
     }
@@ -115,6 +125,8 @@ class _ScoringScreenState extends State<ScoringScreen> {
           PopupMenuButton<String>(
             onSelected: (v) async {
               if (v == 'share') Share.share(ScorecardText.build(s));
+              if (v == 'insights') Navigator.push(context, MaterialPageRoute(builder: (_) => const InsightsScreen()));
+              if (v == 'scorer') _secondScorerSheet(context);
               if (v == 'edit') Navigator.push(context, MaterialPageRoute(builder: (_) => const EditBallsScreen()));
               if (v == 'add') {
                 final team = await showModalBottomSheet<Team>(
@@ -134,11 +146,26 @@ class _ScoringScreenState extends State<ScoringScreen> {
               PopupMenuItem(value: 'share', child: Text('Share scorecard')),
               PopupMenuItem(value: 'add', child: Text('Add player')),
               PopupMenuItem(value: 'edit', child: Text('Edit earlier deliveries')),
+              PopupMenuItem(value: 'insights', child: Text('Match insights')),
+              PopupMenuItem(value: 'scorer', child: Text('Second scorer')),
             ],
           ),
         ],
       ),
       body: ListView(padding: const EdgeInsets.fromLTRB(16, 4, 16, 32), children: [
+        if (app.scoringAsSecondPhone)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 12),
+            child: AppCard(
+              color: context.cs.primaryContainer.withOpacity(0.5),
+              padding: const EdgeInsets.all(12),
+              child: Row(children: [
+                Icon(Icons.group_rounded, color: context.cs.primary, size: 18),
+                const SizedBox(width: 10),
+                Expanded(child: Text("You're scoring someone else's match. Nothing is saved on this phone.", style: context.tt.bodySmall)),
+              ]),
+            ),
+          ),
         _scoreHero(context, s, rec),
         const SizedBox(height: 12),
         if (st.strikerId != null || st.nonStrikerId != null) _crease(context, rec, nm),
@@ -493,6 +520,69 @@ class _ScoringScreenState extends State<ScoringScreen> {
     );
   }
 
+  Widget _otherPhoneCard(BuildContext context, AppController app) {
+    return AppCard(
+      padding: const EdgeInsets.all(20),
+      borderColor: context.cs.primary.withOpacity(0.4),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        const Pill('OTHER PHONE SCORING', dot: true),
+        const SizedBox(height: 10),
+        Text('${app.secondScorerName == null ? 'Your second scorer' : '@${app.secondScorerName}'} is scoring this match.', style: context.tt.titleMedium),
+        const SizedBox(height: 4),
+        Text('The score on this screen updates live. Take back scoring to continue from here.', style: context.tt.bodySmall),
+        const SizedBox(height: 16),
+        PrimaryButton(label: 'Take back scoring', icon: Icons.pan_tool_alt_rounded, onPressed: app.takeBackScoring),
+      ]),
+    );
+  }
+
+  Future<void> _secondScorerSheet(BuildContext context) async {
+    final ctrl = TextEditingController();
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      builder: (c) => Consumer<AppController>(
+        builder: (c, app, _) => Padding(
+          padding: EdgeInsets.fromLTRB(20, 0, 20, 24 + MediaQuery.of(c).viewInsets.bottom),
+          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Text('Second scorer', style: c.tt.titleLarge),
+            const SizedBox(height: 6),
+            Text('Let another account score this match from their phone. Turn on sharing in Account first.', style: c.tt.bodySmall),
+            const SizedBox(height: 14),
+            if (app.secondScorerName != null) ...[
+              AppCard(child: Row(children: [
+                Icon(Icons.person_rounded, color: c.cs.primary),
+                const SizedBox(width: 10),
+                Expanded(child: Text('@${app.secondScorerName}', style: c.tt.titleSmall)),
+                TextButton(onPressed: app.removeSecondScorer, child: const Text('Remove')),
+              ])),
+            ] else ...[
+              TextField(controller: ctrl, autocorrect: false, decoration: const InputDecoration(labelText: "Their username", prefixText: '@')),
+              const SizedBox(height: 12),
+              PrimaryButton(label: 'Add scorer', onPressed: () => app.addSecondScorer(ctrl.text)),
+            ],
+            if (app.secondScorerMessage != null) Padding(padding: const EdgeInsets.only(top: 10), child: Text(app.secondScorerMessage!, style: TextStyle(color: c.cs.error))),
+          ]),
+        ),
+      ),
+    );
+  }
+
+  Widget _motm(BuildContext context, MatchAward a) => AppCard(
+        color: context.hz.gold.withOpacity(0.12),
+        borderColor: context.hz.gold.withOpacity(0.5),
+        padding: const EdgeInsets.all(14),
+        child: Row(children: [
+          Icon(Icons.military_tech_rounded, color: context.hz.gold, size: 30),
+          const SizedBox(width: 12),
+          Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text('MAN OF THE MATCH', style: context.tt.labelSmall),
+            Text(a.playerName, style: context.tt.titleMedium),
+            Text('${a.teamName} · ${a.summary}', style: context.tt.bodySmall),
+          ])),
+        ]),
+      );
+
   Widget _breakCard(BuildContext context, MatchSession s) {
     final first = s.innings[0].state;
     return AppCard(
@@ -532,6 +622,10 @@ class _ScoringScreenState extends State<ScoringScreen> {
         const Pill('MATCH COMPLETE'),
         const SizedBox(height: 12),
         Text(s.resultText() ?? 'Match complete', style: context.tt.headlineSmall),
+        if (ManOfTheMatch.compute(s) != null) ...[
+          const SizedBox(height: 14),
+          _motm(context, ManOfTheMatch.compute(s)!),
+        ],
         const SizedBox(height: 18),
         PrimaryButton(label: 'View scorecard', icon: Icons.table_chart_rounded, onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ScorecardScreen()))),
         const SizedBox(height: 8),
