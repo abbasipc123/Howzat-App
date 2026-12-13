@@ -1,0 +1,47 @@
+{
+  "project_info": {
+    "project_number": "852567828337",
+    "project_id": "local-cricket-app-251e1",
+    "storage_bucket": "local-cricket-app-251e1.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:852567828337:android:a4fcc9ce4e7776888bb8d0",
+        "android_client_info": {
+          "package_name": "com.localcricket.app"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "852567828337-vvbq7p0rmpeldtpf2d5fpkvrosprhjh5.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.localcricket.app",
+            "certificate_hash": "38df3988ed74e64bc5b5cecac5f04fc68d04fedb"
+          }
+        },
+        {
+          "client_id": "852567828337-bvsd9bc9ack2ceidvfp9qamu369tp493.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCbFn1aShBUE5f_qtTlC8ReLc_a0nu4t_k"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "852567828337-bvsd9bc9ack2ceidvfp9qamu369tp493.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
