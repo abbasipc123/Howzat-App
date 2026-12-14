@@ -196,8 +196,8 @@ class _ScoringScreenState extends State<ScoringScreen> {
     return AppCard(
       radius: 26,
       padding: const EdgeInsets.all(20),
-      gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [cs.primary.withOpacity(context.isDark ? 0.18 : 0.14), cs.surfaceContainerLow]),
-      borderColor: cs.primary.withOpacity(0.25),
+      color: cs.surfaceContainerLow,
+      borderColor: cs.outlineVariant,
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Row(children: [
           TeamAvatar(name: rec.setup.battingTeam.name, size: 30, logo: app.teams.where((t) => t.name == rec.setup.battingTeam.name).map((t) => app.images.teamLogo(t.id)).firstOrNull),

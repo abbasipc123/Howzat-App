@@ -4,7 +4,6 @@ import '../core/theme/app_theme.dart';
 import '../core/ui/widgets.dart';
 import '../domain/session.dart';
 import '../state/app_controller.dart';
-import '../sync/sync_repository.dart';
 import 'match_card.dart';
 import 'open_match.dart';
 import 'setup_screen.dart';
@@ -12,7 +11,6 @@ import 'stats_screen.dart';
 import 'manual_entry_screen.dart';
 import 'clubs_screen.dart';
 import 'profile_screen.dart';
-import 'account_screen.dart';
 import 'scoring_screen.dart';
 
 class HomeScreen extends StatelessWidget {
@@ -45,7 +43,16 @@ class HomeScreen extends StatelessWidget {
               Text('Score every ball.', style: context.tt.bodySmall),
             ]),
           ),
-          _SyncChip(onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const AccountScreen()))),
+          IconButton(
+            tooltip: 'Search Discover',
+            onPressed: () => onNavigate(3),
+            icon: const Icon(Icons.search_rounded),
+            style: IconButton.styleFrom(
+              backgroundColor: cs.surfaceContainer,
+              foregroundColor: cs.onSurface,
+              fixedSize: const Size(42, 42),
+            ),
+          ),
           const SizedBox(width: 52), // room for the profile button
         ]),
         const SizedBox(height: 22),
@@ -53,16 +60,10 @@ class HomeScreen extends StatelessWidget {
         // hero
         AppCard(
           radius: 28,
-          padding: const EdgeInsets.all(22),
-          gradient: LinearGradient(
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-            colors: [cs.primary.withOpacity(context.isDark ? 0.20 : 0.16), cs.surfaceContainerLow],
-          ),
-          borderColor: cs.primary.withOpacity(0.28),
+          padding: const EdgeInsets.all(20),
+          color: cs.surfaceContainerLow,
+          borderColor: cs.outlineVariant,
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            const Pill('LOCAL CRICKET'),
-            const SizedBox(height: 14),
             Text('Ready to\nscore a match?', style: context.tt.headlineMedium?.copyWith(height: 1.1)),
             const SizedBox(height: 8),
             Text('Pick two teams, set the overs, and start scoring ball by ball.', style: context.tt.bodyMedium?.copyWith(color: cs.onSurfaceVariant)),
@@ -141,33 +142,3 @@ class HomeScreen extends StatelessWidget {
   }
 }
 
-class _SyncChip extends StatelessWidget {
-  const _SyncChip({required this.onTap});
-  final VoidCallback onTap;
-  @override
-  Widget build(BuildContext context) {
-    final app = context.watch<AppController>();
-    final st = app.sync.status;
-    final signedIn = app.auth.currentUser != null;
-    final (icon, color, text) = !signedIn
-        ? (Icons.cloud_off_rounded, context.cs.onSurfaceVariant, 'Offline')
-        : switch (st.state) {
-            SyncState.synced => (Icons.cloud_done_rounded, context.hz.success, 'Synced'),
-            SyncState.pending => (Icons.cloud_upload_rounded, context.hz.gold, '${st.pendingCount}'),
-            SyncState.syncing => (Icons.sync_rounded, context.cs.primary, 'Syncing'),
-            SyncState.error => (Icons.cloud_off_rounded, context.cs.error, 'Error'),
-          };
-    return GestureDetector(
-      onTap: onTap,
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-        decoration: BoxDecoration(color: context.cs.surfaceContainer, borderRadius: BorderRadius.circular(99), border: Border.all(color: context.cs.outlineVariant)),
-        child: Row(mainAxisSize: MainAxisSize.min, children: [
-          Icon(icon, size: 16, color: color),
-          const SizedBox(width: 6),
-          Text(text, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: color)),
-        ]),
-      ),
-    );
-  }
-}

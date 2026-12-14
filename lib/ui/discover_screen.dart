@@ -10,6 +10,7 @@ import '../domain/tournament.dart';
 import '../domain/tournament_logic.dart';
 import '../state/app_controller.dart';
 import 'profile_widgets.dart';
+import 'public_player_screen.dart';
 import 'public_team_screen.dart';
 import 'match_card.dart';
 import 'match_tabs.dart';
@@ -23,16 +24,92 @@ class DiscoverScreen extends StatefulWidget {
 
 class _DiscoverScreenState extends State<DiscoverScreen> {
   final _q = TextEditingController();
+  Timer? _debounce;
   int _tab = 0; // 0 live, 1 matches, 2 teams, 3 tournaments
-  Future<List<PublicMatch>>? _matches;
-  Future<List<PublicTeam>>? _teams;
+  String _query = '';
+  bool _searching = false;
+  String? _searchError;
+  List<PublicMatch> _foundMatches = const [];
+  List<PublicTeam> _foundTeams = const [];
+  List<(PublicTeam, String, String)> _foundPlayers = const [];
 
-  void _search() {
-    final dir = context.read<AppController>().publicDir;
+  @override
+  void initState() {
+    super.initState();
+    _q.addListener(_onQueryChanged);
+  }
+
+  void _onQueryChanged() {
+    final value = _q.text.trim();
     setState(() {
-      _matches = dir.searchMatches(_q.text);
-      _teams = dir.searchTeams(_q.text);
+      _query = value;
+      _searching = value.isNotEmpty;
+      _searchError = null;
     });
+    _debounce?.cancel();
+    if (value.isEmpty) {
+      setState(() {
+        _searching = false;
+        _searchError = null;
+        _foundMatches = const [];
+        _foundTeams = const [];
+        _foundPlayers = const [];
+      });
+      return;
+    }
+    _debounce = Timer(const Duration(milliseconds: 300), () => _search(value));
+  }
+
+  Future<void> _search(String query) async {
+    final dir = context.read<AppController>().publicDir;
+    if (!dir.available || query.trim().isEmpty) return;
+    setState(() {
+      _searching = true;
+      _searchError = null;
+    });
+    try {
+      final teamsFuture = dir.searchTeams(query);
+      final allTeamsFuture = dir.searchTeams('');
+      final matchesFuture = dir.searchMatches(query);
+      final teams = await teamsFuture;
+      final allTeams = await allTeamsFuture;
+      final matches = await matchesFuture;
+      final q = query.trim().toLowerCase();
+      final sourceTeams = <PublicTeam>{...teams, ...allTeams};
+      final players = <(PublicTeam, String, String)>[];
+      for (final team in sourceTeams) {
+        for (var i = 0; i < team.players.length; i++) {
+          final name = team.players[i];
+          final code = i < team.playerCodes.length ? team.playerCodes[i] : '';
+          final nameMatches = SearchText.matchesAllWords(name, query);
+          final codeMatches = code.isNotEmpty && code.toLowerCase().contains(q);
+          if (nameMatches || codeMatches) players.add((team, name, code));
+        }
+      }
+      final seenPlayers = <String>{};
+      final uniquePlayers = players.where((p) => seenPlayers.add('${p.$1.docId}|${p.$2.toLowerCase()}')).toList();
+      if (!mounted || _q.text.trim() != query.trim()) return;
+      setState(() {
+        _foundTeams = teams;
+        _foundMatches = matches;
+        _foundPlayers = uniquePlayers;
+        _searching = false;
+      });
+    } catch (e) {
+      if (!mounted || _q.text.trim() != query.trim()) return;
+      setState(() {
+        _searching = false;
+        _searchError = e.toString();
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    _debounce?.cancel();
+    _q.removeListener(_onQueryChanged);
+    _q.dispose();
+    super.dispose();
   }
 
   @override
@@ -49,39 +126,119 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
         child: TextField(
           controller: _q,
           textInputAction: TextInputAction.search,
-          onSubmitted: (_) => _search(),
           decoration: InputDecoration(
-            hintText: 'Search teams, matches or team ID',
+            hintText: 'Search teams, players, matches or ID',
             prefixIcon: const Icon(Icons.search_rounded),
-            suffixIcon: IconButton(icon: const Icon(Icons.arrow_forward_rounded), onPressed: _search),
+            suffixIcon: _query.isEmpty
+                ? null
+                : IconButton(icon: const Icon(Icons.close_rounded), onPressed: _q.clear),
           ),
         ),
       ),
-      SizedBox(
-        height: 52,
-        child: ListView(scrollDirection: Axis.horizontal, padding: const EdgeInsets.fromLTRB(20, 8, 20, 8), children: [
-          for (final (i, l) in ['Live now', 'Matches', 'Teams', 'Tournaments'].indexed)
-            Padding(
-              padding: const EdgeInsets.only(right: 8),
-              child: ChoiceChip(
-                label: Text(l),
-                selected: _tab == i,
-                showCheckmark: false,
-                onSelected: (_) {
-                  setState(() => _tab = i);
-                  if ((i == 1 || i == 2) && _matches == null) _search();
-                },
+      if (_query.isEmpty) ...[
+        SizedBox(
+          height: 52,
+          child: ListView(scrollDirection: Axis.horizontal, padding: const EdgeInsets.fromLTRB(20, 8, 20, 8), children: [
+            for (final (i, l) in ['Live now', 'Matches', 'Teams', 'Tournaments'].indexed)
+              Padding(
+                padding: const EdgeInsets.only(right: 8),
+                child: ChoiceChip(
+                  label: Text(l),
+                  selected: _tab == i,
+                  showCheckmark: false,
+                  onSelected: (_) => setState(() => _tab = i),
+                ),
               ),
-            ),
-        ]),
-      ),
-      Expanded(child: switch (_tab) {
-        0 => _LiveList(dir: dir),
-        1 => _FutureList<PublicMatch>(future: _matches, empty: 'No public matches found.', builder: (m) => _MatchTile(m: m)),
-        2 => _FutureList<PublicTeam>(future: _teams, empty: 'No public teams found.', builder: (t) => _TeamTile(t: t)),
-        _ => _TournamentList(dir: dir),
-      }),
+          ]),
+        ),
+        Expanded(child: switch (_tab) {
+          0 => _LiveList(dir: dir),
+          1 => _FutureList<PublicMatch>(future: dir.searchMatches(''), empty: 'No public matches found.', builder: (m) => _MatchTile(m: m)),
+          2 => _FutureList<PublicTeam>(future: dir.searchTeams(''), empty: 'No public teams found.', builder: (t) => _TeamTile(t: t)),
+          _ => _TournamentList(dir: dir),
+        }),
+      ] else
+        Expanded(child: _SearchResults(
+          query: _query,
+          searching: _searching,
+          error: _searchError,
+          matches: _foundMatches,
+          teams: _foundTeams,
+          players: _foundPlayers,
+          tournaments: app.tournaments.where((t) => t.name.toLowerCase().contains(_query.toLowerCase()) || t.teams.any((team) => team.name.toLowerCase().contains(_query.toLowerCase()))).toList(),
+        )),
     ]);
+  }
+}
+
+class _SearchResults extends StatelessWidget {
+  const _SearchResults({required this.query, required this.searching, required this.error, required this.matches, required this.teams, required this.players, required this.tournaments});
+  final String query;
+  final bool searching;
+  final String? error;
+  final List<PublicMatch> matches;
+  final List<PublicTeam> teams;
+  final List<(PublicTeam, String, String)> players;
+  final List<Tournament> tournaments;
+
+  @override
+  Widget build(BuildContext context) {
+    final hasResults = matches.isNotEmpty || teams.isNotEmpty || players.isNotEmpty || tournaments.isNotEmpty;
+    if (searching && !hasResults) return const Center(child: CircularProgressIndicator());
+    if (error != null && !hasResults) return EmptyState(icon: Icons.error_outline_rounded, title: 'Could not search', message: error!);
+    if (!searching && !hasResults) return const EmptyState(icon: Icons.search_off_rounded, title: 'Nothing found', message: 'Try another player name, player ID, team or match.');
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(20, 8, 20, 120),
+      children: [
+        Text('Results for “$query”', style: context.tt.titleMedium),
+        if (searching) const LinearProgressIndicator(),
+        if (players.isNotEmpty) ...[
+          const SectionHeader('Players'),
+          ...players.take(8).map((p) => Padding(
+            padding: const EdgeInsets.only(bottom: 10),
+            child: AppCard(
+              onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => PublicPlayerScreen(team: p.$1, player: p.$2))),
+              child: Row(children: [
+                Avatar64(name: p.$2, data: p.$1.photoOf(p.$2), size: 48),
+                const SizedBox(width: 12),
+                Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(p.$2, style: context.tt.titleMedium),
+                  Text(p.$1.name, style: context.tt.bodySmall),
+                  if (p.$3.isNotEmpty) Text('ID: ${p.$3}', style: context.tt.labelSmall?.copyWith(color: context.cs.primary)),
+                ])),
+                Icon(Icons.chevron_right_rounded, color: context.cs.onSurfaceVariant),
+              ]),
+            ),
+          )),
+        ],
+        if (teams.isNotEmpty) ...[
+          const SectionHeader('Teams'),
+          ...teams.map((t) => Padding(padding: const EdgeInsets.only(bottom: 10), child: _TeamTile(t: t))),
+        ],
+        if (matches.isNotEmpty) ...[
+          const SectionHeader('Matches'),
+          ...matches.map((m) => Padding(padding: const EdgeInsets.only(bottom: 10), child: _MatchTile(m: m))),
+        ],
+        if (tournaments.isNotEmpty) ...[
+          const SectionHeader('Your tournaments'),
+          ...tournaments.map((t) => Padding(
+            padding: const EdgeInsets.only(bottom: 10),
+            child: AppCard(
+              onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => TournamentScreen(tournamentId: t.id))),
+              child: Row(children: [
+                Icon(Icons.emoji_events_rounded, color: context.hz.gold),
+                const SizedBox(width: 12),
+                Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(t.name, style: context.tt.titleMedium),
+                  Text('${t.teams.length} teams · ${t.overs} overs', style: context.tt.bodySmall),
+                ])),
+                Icon(Icons.chevron_right_rounded, color: context.cs.onSurfaceVariant),
+              ]),
+            ),
+          )),
+        ],
+      ],
+    );
   }
 }
 
