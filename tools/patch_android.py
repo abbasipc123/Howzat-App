@@ -80,50 +80,33 @@ if settings.exists():
             content = content[:index] + 'mavenCentral()\n        maven { url = uri("https://jitpack.io") }' + content[index + len("mavenCentral()") :]
             settings.write_text(content)
             print("JitPack repository added")
-# Keep Java and Kotlin bytecode targets aligned for every Android module.
-# Java compileOptions must be applied after each Android module's DSL has been
-# configured, but before AGP creates its compile tasks. androidComponents.finalizeDsl
-# provides that lifecycle point; afterEvaluate is deliberately not used.
+# Align Java and Kotlin compile tasks across the app and every Android plugin.
+# Avoid AGP finalizeDsl: Flutter plugin projects may already have finalized
+# their Android DSL before this root script is applied.
 root_gradle = pathlib.Path("android/build.gradle.kts")
 if root_gradle.exists():
     groovy_config = pathlib.Path("android/jvm-target.gradle")
-    groovy_config.write_text("""// Applied from android/build.gradle.kts.
-import org.gradle.api.JavaVersion
-import org.gradle.api.tasks.compile.JavaCompile
+    groovy_config.write_text("""    import org.gradle.api.tasks.compile.JavaCompile
 
 subprojects {
-    // Supplement the Android DSL setting for any JavaCompile task.
     tasks.withType(JavaCompile).configureEach {
-        sourceCompatibility = JavaVersion.VERSION_17.toString()
-        targetCompatibility = JavaVersion.VERSION_17.toString()
+        sourceCompatibility = '17'
+        targetCompatibility = '17'
     }
 
-    // Override compileOptions after the module's Android DSL has been evaluated.
-    // This is what controls compileDebugJavaWithJavac's target compatibility.
-    ['com.android.application', 'com.android.library'].each { androidPlugin ->
-        project.plugins.withId(androidPlugin) {
-            def androidComponents = project.extensions.findByName('androidComponents')
-            if (androidComponents == null) {
-                throw new GradleException(
-                    "Android Components extension not found for ${project.path}; " +
-                    "cannot enforce Java 17 compatibility."
-                )
-            }
-            // Register through the Android Components DSL block. Calling
-            // finalizeDsl directly on the extension bypasses the DSL scope
-            // and can fail with "too late to call finalizeDsl".
-            project.extensions.configure('androidComponents') {
-                finalizeDsl { androidExtension ->
-                    androidExtension.compileOptions.sourceCompatibility = JavaVersion.VERSION_17
-                    androidExtension.compileOptions.targetCompatibility = JavaVersion.VERSION_17
-                }
-            }
+    // Apply Kotlin target to app and Android library plugin compile tasks.
+    tasks.configureEach { task ->
+        if (task.name.endsWith('Kotlin') && task.hasProperty('kotlinOptions')) {
+            task.kotlinOptions.jvmTarget = '17'
         }
     }
 }
 """)
-    marker = 'apply(from = "jvm-target.gradle")'
+    marker_line = 'apply(from = "jvm-target.gradle")'
     root_content = root_gradle.read_text()
-    if marker not in root_content:
-        root_gradle.write_text(root_content.rstrip() + "\n\n" + marker + "\n")
-    print("Android compileOptions and JavaCompile tasks configured for JVM 17")
+    root_content = "\n".join(
+        line for line in root_content.splitlines()
+        if 'apply(from = "jvm-target.gradle")' not in line
+    )
+    root_gradle.write_text(root_content.rstrip() + "\n\n" + marker_line + "\n")
+    print("Java and Kotlin compile tasks aligned to JVM 17 without finalizeDsl")
