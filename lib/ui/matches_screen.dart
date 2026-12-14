@@ -49,7 +49,7 @@ class _MatchesScreenState extends State<MatchesScreen> {
                   return MatchCard(
                     match: m,
                     onTap: () => openMatch(context, m),
-                    onLongPress: () async {
+                    onDelete: () async {
                       if (await confirm(context, title: 'Delete this match?', ok: 'Delete', danger: true)) app.deleteMatch(m.id);
                     },
                   );

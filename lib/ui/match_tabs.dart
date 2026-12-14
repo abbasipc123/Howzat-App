@@ -15,7 +15,6 @@ import '../domain/scorecard_text.dart';
 import '../domain/scoring.dart';
 import '../domain/session.dart';
 import '../state/app_controller.dart';
-import 'edit_balls_screen.dart';
 import 'scorecard_screen.dart';
 
 // =====================================================================================
@@ -123,17 +122,6 @@ class MatchMoreScreen extends StatelessWidget {
         MatchCommentaryPage(session: s),
         MatchDetailsPage(session: s),
       ],
-      footer: SafeArea(
-        top: false,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 8, 16, 10),
-          child: GhostButton(
-            label: 'Edit earlier deliveries',
-            icon: Icons.edit_note_rounded,
-            onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const EditBallsScreen())),
-          ),
-        ),
-      ),
     );
   }
 }
@@ -257,6 +245,30 @@ Widget _motmCard(BuildContext context, MatchSession s) {
 // Summary tab (public match)
 // =====================================================================================
 
+/// Colour of the big score figures: pure white on dark, pure black on light (as in the original).
+Color figureValueColor(BuildContext context) => context.isDark ? Colors.white : Colors.black;
+
+/// The solid score box at the top of the summary: no gradient, glow or accent line.
+class _ScoreboardCard extends StatelessWidget {
+  const _ScoreboardCard({required this.children});
+  final List<Widget> children;
+  @override
+  Widget build(BuildContext context) {
+    final cs = context.cs;
+    return LayoutBuilder(builder: (context, c) {
+      final scale = (c.maxWidth / 380).clamp(0.78, 1.0);
+      return Container(
+        width: double.infinity,
+        padding: EdgeInsets.symmetric(horizontal: 18 * scale, vertical: 20 * scale),
+        decoration: BoxDecoration(color: cs.surfaceContainerHighest, borderRadius: BorderRadius.circular(20), border: Border.all(color: cs.outline)),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          for (var i = 0; i < children.length; i++) ...[if (i > 0) SizedBox(height: 12 * scale), children[i]],
+        ]),
+      );
+    });
+  }
+}
+
 class MatchSummaryPage extends StatelessWidget {
   const MatchSummaryPage({super.key, required this.session, required this.isLive});
   final MatchSession session;
@@ -267,50 +279,53 @@ class MatchSummaryPage extends StatelessWidget {
     final s = session;
     final complete = s.status == MatchStatus.complete;
     return _Page(children: [
-      if (complete) _finalCard(context, s) else _liveCard(context, s),
-      if (complete) _motmCard(context, s),
-      if (!complete) _CreaseCard(session: s),
-      if (!complete) LastTenStrip(session: s),
-      if (complete) ..._topPerformers(context, s),
-      _shareButton(s),
+      if (complete) ...[
+        _finalCard(context, s),
+        _motmCard(context, s),
+        for (final rec in s.innings) _inningsSummaryCard(context, rec),
+      ] else ...[
+        _liveCard(context, s),
+        _atTheCrease(context, s),
+        LastTenStrip(session: s),
+      ],
+      GhostButton(label: 'Share result', icon: Icons.ios_share_rounded, onPressed: () => Share.share(ScorecardText.build(s))),
     ]);
   }
 
   Widget _finalCard(BuildContext context, MatchSession s) {
-    final cs = context.cs;
-    return AppCard(
-      radius: 24,
-      padding: const EdgeInsets.all(18),
-      gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [context.hz.gold.withOpacity(context.isDark ? 0.16 : 0.12), cs.surfaceContainerLow]),
-      borderColor: context.hz.gold.withOpacity(0.35),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Pill('FINAL RESULT', color: context.hz.gold),
-        const SizedBox(height: 10),
-        Text(s.resultText() ?? 'Match complete', style: context.tt.headlineSmall),
-        const Padding(padding: EdgeInsets.symmetric(vertical: 12), child: Divider(height: 1)),
-        for (var i = 0; i < s.innings.length; i++) ...[
-          if (i > 0) const Padding(padding: EdgeInsets.symmetric(vertical: 10), child: Divider(height: 1)),
-          Row(children: [
-            _teamAvatar(context, s.innings[i].setup.battingTeam.name, 38),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(s.innings[i].setup.battingTeam.name, style: context.tt.titleMedium, maxLines: 1, overflow: TextOverflow.ellipsis),
-                Text(_ordinalInnings(i), style: context.tt.labelSmall),
-              ]),
-            ),
-            Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
-              Text('${s.innings[i].state.totalRuns}/${s.innings[i].state.wickets}', style: context.tt.headlineMedium?.copyWith(color: cs.primary)),
-              Text('${s.innings[i].state.oversText} overs', style: context.tt.bodySmall),
+    final tt = context.tt;
+    return _ScoreboardCard(children: [
+      Align(alignment: Alignment.centerLeft, child: AccentBadge('FINAL RESULT', color: context.cs.tertiary)),
+      Text(s.resultText() ?? 'Match complete', style: tt.headlineSmall?.copyWith(fontWeight: FontWeight.w800)),
+      const HairlineDivider(),
+      for (var i = 0; i < s.innings.length; i++) ...[
+        Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, crossAxisAlignment: CrossAxisAlignment.center, children: [
+          Expanded(
+            child: Row(children: [
+              _teamAvatar(context, s.innings[i].setup.battingTeam.name, 34),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(s.innings[i].setup.battingTeam.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: tt.titleMedium?.copyWith(fontWeight: FontWeight.w600)),
+                  const SizedBox(height: 2),
+                  Text(_ordinalInnings(i), style: tt.labelSmall?.copyWith(color: context.cs.onSurfaceVariant)),
+                ]),
+              ),
             ]),
+          ),
+          Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
+            Text('${s.innings[i].state.totalRuns}/${s.innings[i].state.wickets}', style: tt.headlineMedium?.copyWith(fontWeight: FontWeight.w800, color: figureValueColor(context))),
+            Text('${s.innings[i].state.oversText} overs', style: tt.bodySmall?.copyWith(color: context.cs.onSurfaceVariant)),
           ]),
-        ],
-      ]),
-    );
+        ]),
+        if (i != s.innings.length - 1) const HairlineDivider(),
+      ],
+    ]);
   }
 
   Widget _liveCard(BuildContext context, MatchSession s) {
     final cs = context.cs;
+    final tt = context.tt;
     final st = s.currentState;
     final rec = s.currentInnings;
     final rules = st.rules;
@@ -320,142 +335,164 @@ class MatchSummaryPage extends StatelessWidget {
     final line = target != null
         ? 'Need ${math.max(0, target - st.totalRuns)} from ${math.max(0, rules.maxBallsPerInnings - st.legalBalls)} balls  ·  CRR ${crr.toStringAsFixed(2)}  ·  RRR ${(rrr ?? 0).toStringAsFixed(2)}'
         : 'Run rate ${crr.toStringAsFixed(2)}  ·  ${rules.oversPerInnings} overs';
-    return AppCard(
-      radius: 24,
-      padding: const EdgeInsets.all(18),
-      gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [cs.primary.withOpacity(context.isDark ? 0.18 : 0.14), cs.surfaceContainerLow]),
-      borderColor: cs.primary.withOpacity(0.3),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Row(children: [
-          isLive ? Pill('LIVE', dot: true, color: context.hz.danger) : const Pill('MATCH IN PROGRESS'),
-          const Spacer(),
-          if (st.isFreeHit) Pill('FREE HIT', color: context.hz.gold, filled: true),
-        ]),
-        const SizedBox(height: 14),
-        Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
-          _teamAvatar(context, rec.setup.battingTeam.name, 36),
-          const SizedBox(width: 10),
-          Expanded(child: Text(rec.setup.battingTeam.name, style: context.tt.titleMedium, maxLines: 1, overflow: TextOverflow.ellipsis)),
-          Text('${st.totalRuns}/${st.wickets}', style: const TextStyle(fontSize: 38, fontWeight: FontWeight.w800, height: 1)),
+    return _ScoreboardCard(children: [
+      Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+        AccentBadge(isLive ? 'LIVE' : 'Match in progress', color: cs.primary),
+        if (st.isFreeHit) AccentBadge('Free hit', color: cs.tertiary),
+      ]),
+      Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, crossAxisAlignment: CrossAxisAlignment.end, children: [
+        Expanded(
+          child: Row(children: [
+            _teamAvatar(context, rec.setup.battingTeam.name, 34),
+            const SizedBox(width: 10),
+            Expanded(child: Text(rec.setup.battingTeam.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: tt.titleMedium)),
+          ]),
+        ),
+        Row(crossAxisAlignment: CrossAxisAlignment.end, mainAxisSize: MainAxisSize.min, children: [
+          Text('${st.totalRuns}/${st.wickets}', style: tt.headlineLarge?.copyWith(fontWeight: FontWeight.w800, color: figureValueColor(context))),
           const SizedBox(width: 6),
-          Padding(padding: const EdgeInsets.only(bottom: 4), child: Text('(${st.oversText})', style: context.tt.bodySmall)),
+          Padding(padding: const EdgeInsets.only(bottom: 6), child: Text('(${st.oversText})', style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant))),
         ]),
-        const SizedBox(height: 10),
-        Text(line, style: context.tt.titleSmall?.copyWith(color: cs.onSurfaceVariant)),
-        const Padding(padding: EdgeInsets.symmetric(vertical: 12), child: Divider(height: 1)),
-        Row(children: [
-          Text('EXTRAS  ${st.extras.total}', style: context.tt.labelMedium?.copyWith(fontWeight: FontWeight.w800)),
-          const Spacer(),
-          Text('wd ${st.extras.wides}  ·  nb ${st.extras.noBalls}  ·  b ${st.extras.byes}  ·  lb ${st.extras.legByes}', style: context.tt.bodySmall),
+      ]),
+      Text(line, style: tt.titleSmall?.copyWith(color: cs.onSurfaceVariant)),
+      const HairlineDivider(),
+      Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+        Text('EXTRAS  ${st.extras.total}', style: tt.labelMedium?.copyWith(fontWeight: FontWeight.w700, color: cs.onSurface)),
+        Flexible(
+          child: Text('wd ${st.extras.wides}  ·  nb ${st.extras.noBalls}  ·  b ${st.extras.byes}  ·  lb ${st.extras.legByes}', style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant), textAlign: TextAlign.end),
+        ),
+      ]),
+    ]);
+  }
+
+  Widget _figure(BuildContext context, String label, String value) => SizedBox(
+        width: 30,
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          Text(label, textAlign: TextAlign.center, style: context.tt.labelSmall?.copyWith(color: context.cs.onSurfaceVariant)),
+          const SizedBox(height: 1),
+          Text(value, textAlign: TextAlign.center, style: context.tt.titleMedium?.copyWith(color: figureValueColor(context))),
         ]),
+      );
+
+  Widget _batterRow(BuildContext context, InningsRecord rec, int? id, bool onStrike) {
+    final st = rec.state;
+    final stats = id == null ? null : st.batterStats[id];
+    final name = id == null ? 'Waiting for batter' : (rec.setup.battingTeam.playerById(id)?.name ?? 'Unknown player');
+    return Padding(
+      padding: const EdgeInsets.all(14),
+      child: Row(children: [
+        TeamAvatar(name: name, size: 38),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Row(children: [
+            if (onStrike) ...[Text('🏏', style: context.tt.titleMedium), const SizedBox(width: 6)],
+            Flexible(child: Text(name, style: context.tt.titleSmall?.copyWith(fontWeight: onStrike ? FontWeight.w700 : FontWeight.w400), overflow: TextOverflow.ellipsis)),
+          ]),
+        ),
+        if (stats == null)
+          Text('—', style: context.tt.titleMedium?.copyWith(color: context.cs.onSurface))
+        else
+          Row(mainAxisSize: MainAxisSize.min, children: [
+            _figure(context, 'R', '${stats.runs}'),
+            const SizedBox(width: 10),
+            _figure(context, 'B', '${stats.ballsFaced}'),
+            const SizedBox(width: 10),
+            _figure(context, '4s', '${stats.fours}'),
+            const SizedBox(width: 10),
+            _figure(context, '6s', '${stats.sixes}'),
+          ]),
       ]),
     );
   }
 
-  List<Widget> _topPerformers(BuildContext context, MatchSession s) {
-    return [
-      for (final rec in s.innings)
-        Builder(builder: (context) {
-          final batters = rec.state.batterStats.values.toList()
-            ..sort((a, b) => b.runs != a.runs ? b.runs.compareTo(a.runs) : b.ballsFaced.compareTo(a.ballsFaced));
-          final bowlers = rec.state.bowlerStats.values.toList()
-            ..sort((a, b) => b.wickets != a.wickets ? b.wickets.compareTo(a.wickets) : a.runsConceded.compareTo(b.runsConceded));
-          Widget line(String name, String value) => Padding(
-                padding: const EdgeInsets.symmetric(vertical: 4),
-                child: Row(children: [
-                  Expanded(child: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: context.tt.bodyMedium?.copyWith(color: context.cs.onSurfaceVariant))),
-                  Text(value, style: context.tt.titleSmall),
-                ]),
-              );
-          return AppCard(
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Row(children: [
-                Expanded(child: Text(rec.setup.battingTeam.name, style: context.tt.titleMedium, maxLines: 1, overflow: TextOverflow.ellipsis)),
-                Text('${rec.state.totalRuns}-${rec.state.wickets}  (${rec.state.oversText})', style: context.tt.titleMedium),
-              ]),
-              const Padding(padding: EdgeInsets.symmetric(vertical: 10), child: Divider(height: 1)),
-              Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Expanded(
-                  child: Column(children: [
-                    for (final b in batters.take(3)) line(rec.setup.battingTeam.playerById(b.playerId)?.name ?? 'Player', '${b.runs}(${b.ballsFaced})'),
-                  ]),
-                ),
-                const SizedBox(width: 16),
-                Expanded(
-                  child: Column(children: [
-                    for (final b in bowlers.take(3)) line(rec.setup.bowlingTeam.playerById(b.playerId)?.name ?? 'Bowler', '${b.wickets}-${b.runsConceded}'),
-                  ]),
-                ),
-              ]),
-            ]),
-          );
-        }),
-    ];
-  }
-}
-
-class _CreaseCard extends StatelessWidget {
-  const _CreaseCard({required this.session});
-  final MatchSession session;
-
-  @override
-  Widget build(BuildContext context) {
-    final rec = session.currentInnings;
+  Widget _atTheCrease(BuildContext context, MatchSession s) {
+    final rec = s.currentInnings;
     final st = rec.state;
-    String bat(int? id) => id == null ? 'Waiting for batter' : (rec.setup.battingTeam.playerById(id)?.name ?? 'Unknown player');
-
-    Widget batter(int? id, bool onStrike) {
-      final b = id == null ? null : st.batterStats[id];
-      return Padding(
-        padding: const EdgeInsets.symmetric(vertical: 6),
-        child: Row(children: [
-          Icon(onStrike ? Icons.sports_cricket : Icons.circle_outlined, size: 16, color: onStrike ? context.cs.primary : context.cs.onSurfaceVariant),
-          const SizedBox(width: 10),
-          Expanded(child: Text(bat(id), style: context.tt.titleSmall?.copyWith(fontWeight: onStrike ? FontWeight.w800 : FontWeight.w600), overflow: TextOverflow.ellipsis)),
-          if (b != null) ...[
-            Text('${b.runs}', style: context.tt.titleMedium),
-            Text(' (${b.ballsFaced})', style: context.tt.bodySmall),
-            SizedBox(width: 74, child: Text('${b.fours}×4  ${b.sixes}×6', textAlign: TextAlign.right, style: context.tt.bodySmall)),
-          ],
-        ]),
-      );
-    }
-
     final bowlerId = st.bowlerId;
     final bs = bowlerId == null ? null : st.bowlerStats[bowlerId];
     final bpo = st.rules.ballsPerOver;
-    return AppCard(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text('AT THE CREASE', style: context.tt.labelSmall),
-        const SizedBox(height: 4),
-        batter(st.strikerId, true),
-        const Divider(height: 1),
-        batter(st.nonStrikerId, false),
-        const Divider(height: 1),
-        Padding(
-          padding: const EdgeInsets.only(top: 10),
-          child: Row(children: [
-            Icon(Icons.sports_baseball_rounded, size: 16, color: context.cs.onSurfaceVariant),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text('BOWLING', style: context.tt.labelSmall),
-                Text(bowlerId == null ? 'Choose bowler' : (rec.setup.bowlingTeam.playerById(bowlerId)?.name ?? 'Unknown bowler'), style: context.tt.titleSmall, overflow: TextOverflow.ellipsis),
-              ]),
-            ),
-            if (bs != null) Text('${bs.oversText(bpo)}-${bs.maidens}-${bs.runsConceded}-${bs.wickets}', style: context.tt.titleSmall) else Text('Not selected', style: context.tt.bodySmall),
-          ]),
-        ),
+    return TableCard(title: 'At the crease', children: [
+      _batterRow(context, rec, st.strikerId, true),
+      const HairlineDivider(),
+      _batterRow(context, rec, st.nonStrikerId, false),
+      const HairlineDivider(),
+      Padding(
+        padding: const EdgeInsets.all(14),
+        child: Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text('BOWLING', style: context.tt.labelSmall?.copyWith(color: context.cs.onSurfaceVariant)),
+              const SizedBox(height: 2),
+              Text(bowlerId == null ? 'Choose bowler' : (rec.setup.bowlingTeam.playerById(bowlerId)?.name ?? 'Unknown bowler'), style: context.tt.titleSmall, overflow: TextOverflow.ellipsis),
+            ]),
+          ),
+          if (bs == null)
+            Text('Not selected', style: context.tt.titleMedium?.copyWith(color: context.cs.onSurface))
+          else
+            Row(mainAxisSize: MainAxisSize.min, children: [
+              _figure(context, 'O', bs.oversText(bpo)),
+              const SizedBox(width: 10),
+              _figure(context, 'M', '${bs.maidens}'),
+              const SizedBox(width: 10),
+              _figure(context, 'R', '${bs.runsConceded}'),
+              const SizedBox(width: 10),
+              _figure(context, 'W', '${bs.wickets}'),
+            ]),
+        ]),
+      ),
+    ]);
+  }
+
+  /// Top three batters and bowlers of one innings (port of FinishedMatchSummary).
+  Widget _inningsSummaryCard(BuildContext context, InningsRecord rec) {
+    final tt = context.tt;
+    final cs = context.cs;
+    final batters = rec.state.batterStats.values.toList()
+      ..sort((a, b) => b.runs != a.runs ? b.runs.compareTo(a.runs) : b.ballsFaced.compareTo(a.ballsFaced));
+    final bowlers = rec.state.bowlerStats.values.toList()
+      ..sort((a, b) => b.wickets != a.wickets ? b.wickets.compareTo(a.wickets) : a.runsConceded.compareTo(b.runsConceded));
+    Widget line(String name, String value) => Row(children: [
+          Expanded(child: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: tt.bodyMedium?.copyWith(color: cs.onSurfaceVariant))),
+          Text(value, style: tt.bodyMedium?.copyWith(fontWeight: FontWeight.w500)),
+        ]);
+    Widget column(List<Widget> rows) => Column(children: [for (var i = 0; i < rows.length; i++) ...[if (i > 0) const SizedBox(height: 8), rows[i]]]);
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      decoration: BoxDecoration(
+        color: cs.surfaceContainerHighest,
+        borderRadius: BorderRadius.circular(18),
+        boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.18), blurRadius: 2, offset: const Offset(0, 1))],
+      ),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Row(children: [
+          Expanded(child: Text(rec.setup.battingTeam.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: tt.titleMedium?.copyWith(fontWeight: FontWeight.w700, color: cs.onSurface))),
+          Text('${rec.state.totalRuns}-${rec.state.wickets}  (${rec.state.oversText})', style: tt.titleMedium?.copyWith(fontWeight: FontWeight.w700, color: cs.onSurface)),
+        ]),
+        const SizedBox(height: 8),
+        const HairlineDivider(),
+        const SizedBox(height: 8),
+        Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Expanded(
+            flex: 108,
+            child: column([for (final b in batters.take(3)) line(rec.setup.battingTeam.playerById(b.playerId)?.name ?? 'Player', '${b.runs}(${b.ballsFaced})')]),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            flex: 100,
+            child: column([for (final b in bowlers.take(3)) line(rec.setup.bowlingTeam.playerById(b.playerId)?.name ?? 'Bowler', '${b.wickets}-${b.runsConceded}')]),
+          ),
+        ]),
       ]),
     );
   }
 }
 
-/// Last ten deliveries of the current innings, oldest to newest.
+/// Last ten deliveries of the current innings, oldest to newest (port of RecentBalls).
+/// Tapping it opens the editor for earlier deliveries when [onTap] is given.
 class LastTenStrip extends StatelessWidget {
-  const LastTenStrip({super.key, required this.session});
+  const LastTenStrip({super.key, required this.session, this.onTap});
   final MatchSession session;
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
@@ -465,15 +502,16 @@ class LastTenStrip extends StatelessWidget {
         if (e is BallBowled) e.delivery,
     ];
     final last = balls.length > 10 ? balls.sublist(balls.length - 10) : balls;
-    return AppCard(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Row(children: [
+    final box = Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+      decoration: BoxDecoration(color: cs.surfaceContainerHighest, borderRadius: BorderRadius.circular(16), border: Border.all(color: cs.outlineVariant)),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
           Text('LAST 10 DELIVERIES', style: context.tt.labelSmall?.copyWith(color: cs.primary)),
-          const Spacer(),
-          Text('oldest → newest', style: context.tt.labelSmall),
+          Text('oldest → newest', style: context.tt.labelSmall?.copyWith(color: cs.onSurfaceVariant)),
         ]),
-        const SizedBox(height: 10),
+        const SizedBox(height: 7),
         Row(children: [
           for (var i = 0; i < 10; i++) ...[
             if (i > 0) const SizedBox(width: 5),
@@ -482,30 +520,39 @@ class LastTenStrip extends StatelessWidget {
         ]),
       ]),
     );
+    if (onTap == null) return box;
+    return Material(color: Colors.transparent, borderRadius: BorderRadius.circular(16), child: InkWell(borderRadius: BorderRadius.circular(16), onTap: onTap, child: box));
   }
 
   Widget _bubble(BuildContext context, Delivery? d) {
     final cs = context.cs;
-    final wicket = d?.wicket != null;
-    final highlight = d != null && (d.runsOffBat == 6 || d.extra != ExtraType.none);
-    final four = d != null && d.runsOffBat == 4;
-    final Color tint = d == null
-        ? cs.outlineVariant
-        : wicket
-            ? cs.error
-            : highlight
-                ? context.hz.gold
-                : four
-                    ? context.hz.success
-                    : cs.onSurfaceVariant;
-    final strong = d != null && (wicket || highlight || four);
-    final Color fg = d == null
-        ? tint
-        : (wicket || four)
-            ? Colors.white
-            : highlight
-                ? const Color(0xFF14100A)
-                : tint;
+    final dark = context.isDark;
+    final isWicket = d?.wicket != null;
+    final isYellow = d != null && (d.runsOffBat == 6 || d.extra != ExtraType.none);
+    final isFour = d != null && d.runsOffBat == 4;
+    final Color tint;
+    if (d == null) {
+      tint = cs.outlineVariant;
+    } else if (isWicket) {
+      tint = cs.error;
+    } else if (isYellow) {
+      tint = (d.runsOffBat == 6 && dark) ? const Color(0xFFFFC857) : cs.tertiary;
+    } else if (isFour) {
+      tint = const Color(0xFF4CAF50);
+    } else {
+      tint = cs.onSurfaceVariant;
+    }
+    final strong = d != null && (isWicket || isYellow || isFour);
+    final Color text;
+    if (d == null) {
+      text = tint;
+    } else if (isWicket || isFour) {
+      text = Colors.white;
+    } else if (isYellow) {
+      text = dark ? cs.onTertiary : Colors.white;
+    } else {
+      text = tint;
+    }
     return AspectRatio(
       aspectRatio: 1,
       child: Container(
@@ -515,7 +562,7 @@ class LastTenStrip extends StatelessWidget {
             ? null
             : FittedBox(
                 fit: BoxFit.scaleDown,
-                child: Padding(padding: const EdgeInsets.all(2), child: Text(ballBubbleLabel(d), style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: fg))),
+                child: Padding(padding: const EdgeInsets.all(2), child: Text(ballBubbleLabel(d), maxLines: 1, style: context.tt.labelSmall?.copyWith(fontWeight: FontWeight.w700, color: text))),
               ),
       ),
     );

@@ -6,6 +6,7 @@ import '../domain/discover.dart';
 import '../domain/public_profiles.dart';
 import '../state/app_controller.dart';
 import 'discover_screen.dart';
+import 'match_card.dart';
 import 'profile_widgets.dart';
 import 'public_player_screen.dart';
 
@@ -33,7 +34,6 @@ class _PublicTeamScreenState extends State<PublicTeamScreen> {
 
   TeamRecord? _record;
   List<PlayerCareer> _squad = const [];
-  final Map<String, String> _logos = {};
   bool _failed = false;
 
   @override
@@ -55,15 +55,6 @@ class _PublicTeamScreenState extends State<PublicTeamScreen> {
       _record = PublicProfiles.teamRecord(team.name, decoded, DateTime.now().millisecondsSinceEpoch, team.code);
       _squad = [for (final p in _players) PublicProfiles.playerCareer(team.name, p, decoded, team.code, team.codeOfPlayer(p))];
     });
-    // Opponent logos are slower lookups, so they fill in afterwards.
-    final opponents = <String>{for (final l in _record!.lines.take(30)) l.opponent};
-    for (final o in opponents) {
-      try {
-        final hit = (await dir.searchTeams(o)).where((t) => t.name.toLowerCase() == o.toLowerCase() && t.logoBase64 != null).firstOrNull;
-        if (!mounted) return;
-        if (hit != null) setState(() => _logos[o.toLowerCase()] = hit.logoBase64!);
-      } catch (_) {}
-    }
   }
 
   void _player(String name) => Navigator.push(context, MaterialPageRoute(builder: (_) => PublicPlayerScreen(team: team, player: name)));
@@ -243,34 +234,7 @@ class _PublicTeamScreenState extends State<PublicTeamScreen> {
     ];
   }
 
-  Widget _matchItem(TeamMatchLine l) => Padding(
-        padding: const EdgeInsets.only(bottom: 10),
-        child: AppCard(
-          onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => PublicMatchScreen(docId: l.match.docId))),
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Row(children: [
-              OutcomeDot(l.outcome),
-              const Spacer(),
-              Text(shortDate(l.whenMillis), style: context.tt.bodySmall),
-            ]),
-            const SizedBox(height: 10),
-            _side(team.name, team.logoBase64, l.scoreFor),
-            const SizedBox(height: 6),
-            _side(l.opponent, _logos[l.opponent.toLowerCase()], l.scoreAgainst),
-            if (l.match.summary.isNotEmpty) ...[
-              const SizedBox(height: 8),
-              Text(l.match.summary, style: context.tt.bodySmall?.copyWith(color: context.cs.primary)),
-            ],
-          ]),
-        ),
-      );
-
-  Widget _side(String name, String? logo, String? score) => Row(children: [
-        Avatar64(name: name, data: logo, size: 28),
-        const SizedBox(width: 10),
-        Expanded(child: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: context.tt.titleSmall)),
-        Text(score ?? 'Yet to bat', style: score == null ? context.tt.bodySmall : context.tt.titleSmall),
-      ]);
+  Widget _matchItem(TeamMatchLine l) => PublicMatchCard(match: l.match, live: l.match.isLiveNow(DateTime.now().millisecondsSinceEpoch));
 
   List<Widget> _statsTab() {
     final r = _record;

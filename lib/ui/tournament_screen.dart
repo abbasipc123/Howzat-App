@@ -12,6 +12,7 @@ import '../domain/tournament.dart';
 import '../domain/tournament_logic.dart';
 import '../state/app_controller.dart';
 import 'lineup_screen.dart';
+import 'match_card.dart';
 import 'open_match.dart';
 import 'profile_widgets.dart';
 import 'public_team_screen.dart';
@@ -152,15 +153,16 @@ class _TournamentScreenState extends State<TournamentScreen> {
           logo: (id, name) => _logo(app, id, name, 24),
         );
 
-    List<Widget> fixtureCards(List<Fixture> list) => [
+    List<Widget> fixtureCards(List<Fixture> list, {bool plain = false}) => [
           for (final f in list)
             _FixtureCard(
               t: t,
               f: f,
               sessionOf: sessionOf,
               readOnly: _readOnly,
-              logo: (id, name) => _logo(app, id, name, 34),
+              logo: (id, name) => _logo(app, id, name, 46),
               onOpenPublic: widget.onOpenPublicMatch,
+              plain: plain,
             ),
         ];
 
@@ -224,7 +226,7 @@ class _TournamentScreenState extends State<TournamentScreen> {
           0 => [
               if (champ != null) championCard(),
               StatGrid([StatItem('Played', '$played'), StatItem('Fixtures', '${t.fixtures.length}'), StatItem('Teams', '${t.teams.length}')]),
-              if (live.isNotEmpty) ...[const SectionHeader('Live matches'), ...fixtureCards(live)],
+              if (live.isNotEmpty) ...[const SectionHeader('Live matches'), ...fixtureCards(live, plain: true)],
               const SectionHeader('Participating teams'),
               teamGrid(fixturesOnly: true),
             ],
@@ -274,7 +276,7 @@ class _TournamentScreenState extends State<TournamentScreen> {
                   ),
                 ]),
               ),
-              if (live.isNotEmpty) ...[const SectionHeader('Live now'), ...fixtureCards(live)],
+              if (live.isNotEmpty) ...[const SectionHeader('Live now'), ...fixtureCards(live, plain: true)],
               const SizedBox(height: 12),
               if (champ != null) championCard(),
               Row(children: [
@@ -460,13 +462,16 @@ String _footer(Tournament t, Fixture f, MatchSession? s, SessionOf sessionOf, bo
 }
 
 class _FixtureCard extends StatelessWidget {
-  const _FixtureCard({required this.t, required this.f, required this.sessionOf, required this.readOnly, required this.logo, this.onOpenPublic});
+  const _FixtureCard({required this.t, required this.f, required this.sessionOf, required this.readOnly, required this.logo, this.onOpenPublic, this.plain = false});
   final Tournament t;
   final Fixture f;
   final SessionOf sessionOf;
   final bool readOnly;
   final _Logo logo;
   final void Function(Fixture)? onOpenPublic;
+
+  /// A live-match card without edit buttons (the "Live matches" strip at the top).
+  final bool plain;
 
   @override
   Widget build(BuildContext context) {
@@ -476,80 +481,92 @@ class _FixtureCard extends StatelessWidget {
     final live = _isLive(f, s);
     final winner = TournamentLogic.fixtureWinnerIn(t, f, sessionOf);
     final autoFinal = f.noResult && f.stage == Stage.finalMatch && f.winnerOverride == null;
-    final schedule = [f.scheduledDate, f.scheduledTime, f.venue].where((x) => x.isNotEmpty).join(' · ');
-    final footer = _footer(t, f, s, sessionOf, readOnly);
-    final label = 'Match ${f.number}${f.stage == Stage.league ? '' : ' · ${f.stage}'}';
+    final nameA = _teamName(t, f.teamAId), nameB = _teamName(t, f.teamBId);
+    final stateText = f.noResult ? 'No result' : (s == null ? 'Not started' : (decided ? 'Completed' : 'In progress'));
+    final status = f.noResult ? MatchCardStatus.completed : (s == null ? MatchCardStatus.upcoming : (decided ? MatchCardStatus.completed : MatchCardStatus.live));
+    final label = 'Match ${f.number}${f.stage == Stage.league ? '' : ' · ${f.stage}'} · $stateText';
+    final venue = f.venue.trim();
 
-    Widget side(String id) => Padding(
-          padding: const EdgeInsets.symmetric(vertical: 4),
-          child: Row(children: [
-            logo(id, _teamName(t, id)),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Text(_teamName(t, id), maxLines: 1, overflow: TextOverflow.ellipsis,
-                  style: context.tt.titleSmall?.copyWith(color: winner == id ? context.cs.primary : null)),
-            ),
-            if (winner == id) Padding(padding: const EdgeInsets.only(right: 6), child: Icon(Icons.emoji_events_rounded, size: 16, color: context.hz.gold)),
-            Text(fixtureScore(s, _teamName(t, id)) ?? '', style: context.tt.titleSmall),
-          ]),
-        );
+    String? resultText;
+    var showLiveProgress = false;
+    if (plain) {
+      resultText = s == null ? null : _footer(t, f, s, sessionOf, readOnly);
+      showLiveProgress = true;
+    } else if (readOnly) {
+      final head = decided && winner != null
+          ? '${_teamName(t, winner)} won'
+          : (f.matchId != null && s == null ? 'Score not available in this public listing' : null);
+      resultText = head != null ? [head, venue].where((x) => x.isNotEmpty).join('\n') : (venue.isEmpty ? null : venue);
+    }
+
+    final VoidCallback? onClick = readOnly
+        ? ((f.matchId != null && onOpenPublic != null) ? () => onOpenPublic!(f) : null)
+        : (s != null ? () => _play(context, app) : null);
+
+    Widget? footer;
+    if (!readOnly && !plain) {
+      footer = Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Row(children: [
+          TextButton(onPressed: () => editFixture(context, t, f), child: const Text('Edit')),
+          TextButton(
+            onPressed: () async {
+              if (f.noResult) {
+                app.setNoResult(t.id, f.number, false);
+              } else if (await confirm(context, title: 'Mark as no result?', message: 'Both teams get 1 point and the match does not count towards net run rate.', ok: 'Mark')) {
+                app.setNoResult(t.id, f.number, true);
+              }
+            },
+            child: Text(f.noResult ? 'Undo no result' : 'No result'),
+          ),
+          const Spacer(),
+          FilledButton(
+            onPressed: (f.noResult && s == null) ? null : () => _play(context, app),
+            child: Text(s == null ? 'Start' : (decided ? 'Scorecard' : 'Continue')),
+          ),
+        ]),
+        if (f.stage != Stage.league && decided) ...[
+          if (autoFinal && winner != null) Text('Winner is the table topper. Tap a team to change it.', style: context.tt.bodySmall),
+          if (winner == null || f.winnerOverride != null || autoFinal) ...[
+            const SizedBox(height: 6),
+            Wrap(spacing: 8, runSpacing: 6, children: [
+              for (final id in [f.teamAId, f.teamBId])
+                ChoiceChip(
+                  label: Text('Winner: ${_teamName(t, id)}'),
+                  selected: winner == id,
+                  showCheckmark: false,
+                  onSelected: (_) => app.setWinnerOverride(t.id, f.number, f.winnerOverride == id ? null : id),
+                ),
+            ]),
+          ],
+        ],
+      ]);
+    }
 
     return Padding(
-      padding: const EdgeInsets.only(bottom: 12),
-      child: AppCard(
-        onTap: readOnly ? () => onOpenPublic?.call(f) : (s != null ? () => _play(context, app) : null),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Row(children: [
-            Expanded(child: Text(label.toUpperCase(), style: context.tt.labelSmall)),
-            if (live)
-              const Pill('LIVE', dot: true, color: _liveRed)
-            else
-              Pill(f.noResult ? 'NO RESULT' : (decided ? 'COMPLETED' : 'UPCOMING'), color: context.cs.onSurfaceVariant),
-          ]),
-          const SizedBox(height: 8),
-          side(f.teamAId),
-          side(f.teamBId),
-          if (schedule.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 6), child: Text(schedule, style: context.tt.bodySmall)),
-          if (footer.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 6), child: Text(footer, style: context.tt.bodySmall?.copyWith(color: context.cs.primary))),
-          if (!readOnly) ...[
-            const SizedBox(height: 8),
-            Row(children: [
-              TextButton(onPressed: () => editFixture(context, t, f), child: const Text('Edit')),
-              TextButton(
-                onPressed: () async {
-                  if (f.noResult) {
-                    app.setNoResult(t.id, f.number, false);
-                  } else if (await confirm(context, title: 'Mark as no result?', message: 'Both teams get 1 point and the match does not count towards net run rate.', ok: 'Mark')) {
-                    app.setNoResult(t.id, f.number, true);
-                  }
-                },
-                child: Text(f.noResult ? 'Undo no result' : 'No result'),
-              ),
-              const Spacer(),
-              FilledButton(
-                onPressed: (f.noResult && s == null) ? null : () => _play(context, app),
-                child: Text(s == null ? 'Start' : (decided ? 'Scorecard' : 'Continue')),
-              ),
-            ]),
-            if (f.stage != Stage.league && decided) ...[
-              if (autoFinal && winner != null) Text('Winner is the table topper. Tap a team to change it.', style: context.tt.bodySmall),
-              if (winner == null || f.winnerOverride != null || autoFinal) ...[
-                const SizedBox(height: 6),
-                Wrap(spacing: 8, runSpacing: 6, children: [
-                  for (final id in [f.teamAId, f.teamBId])
-                    ChoiceChip(
-                      label: Text('Winner: ${_teamName(t, id)}'),
-                      selected: winner == id,
-                      showCheckmark: false,
-                      onSelected: (_) => app.setWinnerOverride(t.id, f.number, f.winnerOverride == id ? null : id),
-                    ),
-                ]),
-              ],
-            ],
-          ],
-        ]),
-      ),
-    );
+      padding: const EdgeInsets.only(bottom: 8),
+      child: MatchCardView(
+      status: status,
+      statusLabel: label,
+      teamA: nameA,
+      teamB: nameB,
+      logoA: logo(f.teamAId, nameA),
+      logoB: logo(f.teamBId, nameB),
+      dateText: f.scheduledDate.isEmpty ? null : f.scheduledDate,
+      timeText: f.scheduledTime.isEmpty ? null : f.scheduledTime,
+      formatText: matchFormatLabel(t.overs),
+      subtitleA: fixtureScore(s, nameA),
+      subtitleB: fixtureScore(s, nameB),
+      firstBattingTeamName: s?.setup.firstBattingTeam.name,
+      winnerA: winner != null && winner == f.teamAId,
+      winnerB: winner != null && winner == f.teamBId,
+      resultText: resultText,
+      showLiveProgressText: showLiveProgress,
+      compact: true,
+      hasResumeScoring: !readOnly && !plain,
+      onClick: onClick,
+      washActive: readOnly ? true : null,
+      footer: footer,
+    ));
   }
 
   void _play(BuildContext context, AppController app) => playFixture(context, app, t, f);
@@ -802,7 +819,7 @@ class TournamentTeamScreen extends StatelessWidget {
         ],
         const SectionHeader('Fixtures'),
         for (final f in fixtures)
-          _FixtureCard(t: t, f: f, sessionOf: app.sessionOf, readOnly: false, logo: (id, n) => TeamAvatar(name: n, logo: app.images.teamLogo(id), size: 34)),
+          _FixtureCard(t: t, f: f, sessionOf: app.sessionOf, readOnly: false, logo: (id, n) => TeamAvatar(name: n, logo: app.images.teamLogo(id), size: 46)),
       ]),
     );
   }

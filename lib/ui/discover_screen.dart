@@ -11,6 +11,7 @@ import '../domain/tournament_logic.dart';
 import '../state/app_controller.dart';
 import 'profile_widgets.dart';
 import 'public_team_screen.dart';
+import 'match_card.dart';
 import 'match_tabs.dart';
 import 'tournament_screen.dart';
 
@@ -137,24 +138,7 @@ class _MatchTile extends StatelessWidget {
   const _MatchTile({required this.m});
   final PublicMatch m;
   @override
-  Widget build(BuildContext context) {
-    final live = m.isLiveNow(DateTime.now().millisecondsSinceEpoch);
-    final detail = m.details.summary;
-    return AppCard(
-      onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => PublicMatchScreen(docId: m.docId))),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Row(children: [
-          if (live) const Pill('LIVE', dot: true, color: Color(0xFFFF5C6A)) else const Pill('RESULT'),
-          const Spacer(),
-          if (detail != null) Flexible(child: Text(detail, maxLines: 1, overflow: TextOverflow.ellipsis, style: context.tt.bodySmall)),
-        ]),
-        const SizedBox(height: 10),
-        Text(m.title, style: context.tt.titleMedium),
-        const SizedBox(height: 4),
-        Text(m.summary, style: context.tt.bodySmall?.copyWith(color: context.cs.primary)),
-      ]),
-    );
-  }
+  Widget build(BuildContext context) => PublicMatchCard(match: m, live: m.isLiveNow(DateTime.now().millisecondsSinceEpoch));
 }
 
 class _TeamTile extends StatelessWidget {

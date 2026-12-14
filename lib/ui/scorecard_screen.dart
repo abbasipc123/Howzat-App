@@ -182,6 +182,70 @@ class InningsTables extends StatelessWidget {
           ]),
         ),
       ],
+      ..._partnerships(context),
     ]);
+  }
+
+  static String _ordinal(int n) {
+    final suffix = (n % 100 >= 11 && n % 100 <= 13)
+        ? 'th'
+        : switch (n % 10) { 1 => 'st', 2 => 'nd', 3 => 'rd', _ => 'th' };
+    return '$n$suffix';
+  }
+
+  /// Who batted together and what each contributed (port of the original Partnerships card).
+  List<Widget> _partnerships(BuildContext context) {
+    final parts = MatchInsights.partnershipDetails(rec);
+    if (parts.isEmpty) return const [];
+    final tt = context.tt;
+    final cs = context.cs;
+    final batting = rec.setup.battingTeam;
+
+    Widget one(PartnershipDetail p) {
+      final nameA = batting.playerById(p.batterAId)?.name ?? 'Player';
+      final nameB = batting.playerById(p.batterBId)?.name ?? 'Player';
+      final a = p.batterARuns < 0 ? 0 : p.batterARuns;
+      final b = p.batterBRuns < 0 ? 0 : p.batterBRuns;
+      return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+          Text(p.wicketNumber != null ? '${_ordinal(p.wicketNumber!)} wicket' : 'Unbeaten', style: tt.labelSmall?.copyWith(color: cs.onSurfaceVariant)),
+          Text('${p.runs} (${p.balls})', style: tt.labelLarge?.copyWith(fontWeight: FontWeight.w700)),
+        ]),
+        const SizedBox(height: 4),
+        ClipRRect(
+          borderRadius: BorderRadius.circular(3),
+          child: SizedBox(
+            height: 6,
+            child: Row(children: [
+              if (a + b == 0)
+                Expanded(child: ColoredBox(color: cs.outlineVariant))
+              else ...[
+                if (a > 0) Expanded(flex: a, child: ColoredBox(color: cs.primary)),
+                if (a > 0 && b > 0) const SizedBox(width: 2),
+                if (b > 0) Expanded(flex: b, child: const ColoredBox(color: Color(0xFF008F4C))),
+              ],
+            ]),
+          ),
+        ),
+        const SizedBox(height: 4),
+        Row(children: [
+          Expanded(child: Text('$nameA  ${p.batterARuns}(${p.batterABalls})', maxLines: 1, overflow: TextOverflow.ellipsis, style: tt.bodySmall)),
+          const SizedBox(width: 8),
+          Expanded(child: Text('$nameB  ${p.batterBRuns}(${p.batterBBalls})', maxLines: 1, overflow: TextOverflow.ellipsis, textAlign: TextAlign.end, style: tt.bodySmall)),
+        ]),
+      ]);
+    }
+
+    return [
+      const SectionHeader('Partnerships'),
+      AppCard(
+        child: Column(children: [
+          for (var i = 0; i < parts.length; i++) ...[
+            if (i > 0) const Padding(padding: EdgeInsets.symmetric(vertical: 14), child: HairlineDivider()),
+            one(parts[i]),
+          ],
+        ]),
+      ),
+    ];
   }
 }

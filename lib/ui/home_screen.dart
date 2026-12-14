@@ -98,27 +98,19 @@ class HomeScreen extends StatelessWidget {
         if (app.scorerInvites.isNotEmpty) ...[
           const SectionHeader('Invited to score'),
           for (final m in app.scorerInvites)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 12),
-              child: AppCard(
-                borderColor: cs.primary.withOpacity(0.4),
-                child: Row(children: [
-                  Icon(Icons.group_add_rounded, color: cs.primary),
-                  const SizedBox(width: 12),
-                  Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text(m.title, style: context.tt.titleSmall), Text(m.summary, style: context.tt.bodySmall)])),
-                  FilledButton(
-                    onPressed: () {
-                      final err = app.scoreAsSecondPhone(m);
-                      if (err != null) {
-                        showToast(context, err);
-                        return;
-                      }
-                      Navigator.push(context, MaterialPageRoute(builder: (_) => const ScoringScreen())).then((_) => app.closeMatch());
-                    },
-                    child: const Text('Score'),
-                  ),
-                ]),
-              ),
+            PublicMatchCard(
+              match: m,
+              live: true,
+              style: PublicCardStyle.home,
+              resumeLabel: 'Start scoring',
+              onResume: () {
+                final err = app.scoreAsSecondPhone(m);
+                if (err != null) {
+                  showToast(context, err);
+                  return;
+                }
+                Navigator.push(context, MaterialPageRoute(builder: (_) => const ScoringScreen())).then((_) => app.closeMatch());
+              },
             ),
         ],
 
@@ -126,7 +118,7 @@ class HomeScreen extends StatelessWidget {
           SectionHeader('In progress', action: live.length > 1 ? 'View all' : null, onAction: () => onNavigate(1)),
           ...live.take(2).map((m) => Padding(
                 padding: const EdgeInsets.only(bottom: 12),
-                child: MatchCard(match: m, onTap: () => openMatch(context, m), onLongPress: () => _delete(context, app, m.id)),
+                child: MatchCard(match: m, onTap: () => openMatch(context, m), onDelete: () => _delete(context, app, m.id)),
               )),
         ],
 
@@ -136,7 +128,7 @@ class HomeScreen extends StatelessWidget {
         else
           ...done.map((m) => Padding(
                 padding: const EdgeInsets.only(bottom: 12),
-                child: MatchCard(match: m, onTap: () => openMatch(context, m), onLongPress: () => _delete(context, app, m.id)),
+                child: MatchCard(match: m, onTap: () => openMatch(context, m), onDelete: () => _delete(context, app, m.id)),
               )),
       ],
     );

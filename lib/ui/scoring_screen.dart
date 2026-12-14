@@ -176,7 +176,7 @@ class _ScoringScreenState extends State<ScoringScreen> {
         const SizedBox(height: 12),
         if (st.bowlerId != null) _bowlerCard(context, rec),
         const SizedBox(height: 12),
-        _overStrip(context, rec),
+        LastTenStrip(session: s, onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const EditBallsScreen()))),
         const SizedBox(height: 16),
         body,
         if (app.saveWarning != null) Padding(padding: const EdgeInsets.only(top: 12), child: Text(app.saveWarning!, style: TextStyle(color: context.cs.error))),
@@ -264,59 +264,6 @@ class _ScoringScreenState extends State<ScoringScreen> {
         Text('${b.oversText(st.rules.ballsPerOver)}-${b.maidens}-${b.runsConceded}-${b.wickets}', style: context.tt.titleSmall),
         const SizedBox(width: 10),
         Text('ECO ${b.economy(st.rules.ballsPerOver).toStringAsFixed(1)}', style: context.tt.bodySmall),
-      ]),
-    );
-  }
-
-  /// Balls of the over in progress (or the one just finished).
-  Widget _overStrip(BuildContext context, InningsRecord rec) {
-    final bpo = rec.setup.rules.ballsPerOver;
-    var legal = 0;
-    var over = <Delivery>[];
-    for (final e in rec.events) {
-      if (e is BallBowled) {
-        if (legal > 0 && legal % bpo == 0 && over.isNotEmpty && over.where((d) => d.extra.isLegalBall).length >= bpo) over = [];
-        over.add(e.delivery);
-        if (e.delivery.extra.isLegalBall) legal++;
-      }
-    }
-    Color colorFor(Delivery d) {
-      if (d.wicket != null) return context.cs.error;
-      if (d.isBoundary && d.runsOffBat == 6) return context.cs.primary;
-      if (d.isBoundary) return context.cs.primary.withOpacity(0.7);
-      if (d.extra != ExtraType.none) return context.hz.gold;
-      return context.cs.outline;
-    }
-
-    String label(Delivery d) {
-      if (d.wicket != null) return 'W';
-      return switch (d.extra) {
-        ExtraType.wide => 'Wd${d.extraRuns > 0 ? '+${d.extraRuns}' : ''}',
-        ExtraType.noBall => 'Nb${d.runsOffBat > 0 ? '+${d.runsOffBat}' : ''}',
-        ExtraType.bye || ExtraType.noBallBye => '${d.extraRuns}b',
-        ExtraType.legBye || ExtraType.noBallLegBye => '${d.extraRuns}lb',
-        ExtraType.none => d.runsOffBat == 0 ? '•' : '${d.runsOffBat}',
-      };
-    }
-
-    if (over.isEmpty) return const SizedBox.shrink();
-    return SizedBox(
-      height: 42,
-      child: ListView(scrollDirection: Axis.horizontal, children: [
-        Center(child: Padding(padding: const EdgeInsets.only(right: 10), child: Text('THIS OVER', style: context.tt.labelSmall))),
-        for (final d in over)
-          Container(
-            margin: const EdgeInsets.only(right: 8),
-            constraints: const BoxConstraints(minWidth: 38),
-            padding: const EdgeInsets.symmetric(horizontal: 8),
-            alignment: Alignment.center,
-            decoration: BoxDecoration(
-              color: colorFor(d).withOpacity(d.wicket != null || d.isBoundary ? 0.2 : 0.12),
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: colorFor(d).withOpacity(0.7)),
-            ),
-            child: Text(label(d), style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13, color: d.wicket != null ? context.cs.error : context.cs.onSurface)),
-          ),
       ]),
     );
   }

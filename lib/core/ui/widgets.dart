@@ -326,3 +326,58 @@ Future<String?> promptText(BuildContext context, {required String title, String 
     ),
   );
 }
+
+// ---------------------------------------------------------------------------------------
+// Original-app building blocks (HairlineDivider, AccentBadge, TableCard)
+// ---------------------------------------------------------------------------------------
+
+/// A one-pixel line in the outline colour, used between rows of a table card.
+class HairlineDivider extends StatelessWidget {
+  const HairlineDivider({super.key});
+  @override
+  Widget build(BuildContext context) => Container(height: 1, width: double.infinity, color: context.cs.outline.withOpacity(0.5));
+}
+
+/// Small upper-case tag in a tinted box, such as FINAL RESULT, LIVE or FREE HIT.
+class AccentBadge extends StatelessWidget {
+  const AccentBadge(this.text, {super.key, this.color});
+  final String text;
+  final Color? color;
+  @override
+  Widget build(BuildContext context) {
+    final c = color ?? context.cs.primary;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+      decoration: BoxDecoration(color: c.withOpacity(0.12), borderRadius: BorderRadius.circular(7), border: Border.all(color: c.withOpacity(0.25))),
+      child: Text(text.toUpperCase(), style: context.tt.labelSmall?.copyWith(fontWeight: FontWeight.w700, color: c)),
+    );
+  }
+}
+
+/// A card that holds a table: a title bar on top, rows separated by hairlines.
+class TableCard extends StatelessWidget {
+  const TableCard({super.key, required this.title, this.trailing, required this.children});
+  final String title;
+  final String? trailing;
+  final List<Widget> children;
+  @override
+  Widget build(BuildContext context) {
+    final cs = context.cs;
+    final light = !context.isDark;
+    return Container(
+      clipBehavior: Clip.antiAlias,
+      decoration: BoxDecoration(color: cs.surfaceContainerHighest, borderRadius: BorderRadius.circular(16), border: Border.all(color: cs.outline)),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Container(
+          color: light ? const Color(0xFF3A3D42) : cs.surface,
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+          child: Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+            Flexible(child: Text(title, style: context.tt.titleSmall?.copyWith(color: light ? Colors.white : cs.primary))),
+            if (trailing != null && trailing!.isNotEmpty) Text(trailing!, style: context.tt.labelMedium?.copyWith(color: light ? Colors.white : cs.onSurfaceVariant)),
+          ]),
+        ),
+        ...children,
+      ]),
+    );
+  }
+}
