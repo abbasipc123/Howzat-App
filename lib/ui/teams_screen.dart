@@ -143,6 +143,20 @@ class _TeamEditScreenState extends State<TeamEditScreen> {
           textCapitalization: TextCapitalization.words,
           decoration: const InputDecoration(labelText: 'Players, one name per line (at least 2)', alignLabelWithHint: true),
         ),
+        if (widget.team != null) ...[
+          const SizedBox(height: 18),
+          Text('Player photos', style: context.tt.titleMedium),
+          const SizedBox(height: 4),
+          Text('Optional photos appear on public team and player profiles.', style: context.tt.bodySmall),
+          const SizedBox(height: 8),
+          for (var i = 0; i < widget.team!.players.length; i++)
+            _PlayerPhotoRow(
+              name: widget.team!.players[i],
+              code: widget.team!.playerCode(i),
+              onPick: (bytes) => context.read<AppController>().savePlayerPhoto(widget.team!.players[i], widget.team!.playerCode(i), bytes),
+              onRemove: () => context.read<AppController>().removePlayerPhoto(widget.team!.players[i], widget.team!.playerCode(i)),
+            ),
+        ],
         if (widget.team != null && widget.team!.code.isNotEmpty) ...[
           const SizedBox(height: 10),
           Text('Team ID ${widget.team!.code} - permanent, even if you rename the team.', style: context.tt.bodySmall),
@@ -164,6 +178,41 @@ class _TeamEditScreenState extends State<TeamEditScreen> {
             },
           ),
         ],
+      ]),
+    );
+  }
+}
+
+
+class _PlayerPhotoRow extends StatelessWidget {
+  const _PlayerPhotoRow({required this.name, required this.code, required this.onPick, required this.onRemove});
+  final String name, code;
+  final ValueChanged<List<int>> onPick;
+  final VoidCallback onRemove;
+
+  String _key() {
+    if (code.isNotEmpty) return 'player_c${code.toLowerCase()}';
+    var hash = 0;
+    for (final unit in name.trim().toLowerCase().codeUnits) { hash = (31 * hash + unit) & 0xffffffff; }
+    return 'player_p${hash.toRadixString(16)}';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final app = context.watch<AppController>();
+    final file = app.images.fileForKey(_key());
+    final exists = file != null && file.existsSync();
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 5),
+      child: Row(children: [
+        CircleAvatar(radius: 22, backgroundImage: file != null && file.existsSync() ? FileImage(file) : null, child: exists ? null : Text(name.trim().isEmpty ? '?' : name.trim()[0].toUpperCase())),
+        const SizedBox(width: 12),
+        Expanded(child: Text(name, style: context.tt.bodyMedium, maxLines: 1, overflow: TextOverflow.ellipsis)),
+        TextButton(onPressed: () async {
+          final picked = await ImagePicker().pickImage(source: ImageSource.gallery, maxWidth: 256, maxHeight: 256, imageQuality: 62);
+          if (picked != null) onPick(await picked.readAsBytes());
+        }, child: Text(exists ? 'Change' : 'Add photo')),
+        if (exists) IconButton(tooltip: 'Remove photo', onPressed: onRemove, icon: const Icon(Icons.close_rounded, size: 18)),
       ]),
     );
   }

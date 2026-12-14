@@ -13,10 +13,10 @@ import '../domain/tournament.dart';
 /// The public directory: same collections and fields as PublicDirectoryRepository.kt
 /// (public_teams, public_matches, public_tournaments, usernames).
 class PublicDirectory {
-  PublicDirectory({required this.available, required this.logoDir, required SharedPreferences prefs}) : _prefs = prefs;
+  PublicDirectory({required this.available, required this.logoDir, required this.photoDir, required SharedPreferences prefs}) : _prefs = prefs;
 
   final bool available;
-  final Directory logoDir;
+  final Directory logoDir, photoDir;
   final SharedPreferences _prefs;
 
   static const teams = 'public_teams', matches = 'public_matches', tournaments = 'public_tournaments', usernames = 'usernames';
@@ -41,7 +41,7 @@ class PublicDirectory {
     }
   }
 
-  /// Merge-write: player photos shared by the older app stay untouched.
+  /// Publish the complete team record, including its current player-photo set.
   void shareTeam(String ownerUid, RegisteredTeam team, {void Function()? onCodeClash}) {
     final db = _db;
     if (db == null) return;
@@ -56,8 +56,9 @@ class PublicDirectory {
       'logoBase64': _logo(team.id),
       'code': team.code,
       'playerCodes': List.generate(team.players.length, (i) => team.playerCode(i)),
+      'playerPhotos': _playerPhotos(team),
     };
-    void write() => _fire(db.collection(teams).doc(docId).set(data, SetOptions(merge: true)));
+    void write() => _fire(db.collection(teams).doc(docId).set(data));
     if (team.code.isEmpty || onCodeClash == null) {
       write();
       return;
@@ -69,6 +70,30 @@ class PublicDirectory {
         write();
       }
     }).catchError((_) => write());
+  }
+
+
+  String _namePhotoHash(String name) {
+    var hash = 0;
+    for (final unit in name.trim().toLowerCase().codeUnits) {
+      hash = (31 * hash + unit) & 0xffffffff;
+    }
+    return 'p${hash.toRadixString(16)}';
+  }
+
+  Map<String, String> _playerPhotos(RegisteredTeam team) {
+    final photos = <String, String>{};
+    for (var i = 0; i < team.players.length; i++) {
+      final name = team.players[i];
+      final code = team.playerCode(i);
+      final key = code.isNotEmpty ? 'c${code.toLowerCase()}' : _namePhotoHash(name);
+      try {
+        final file = File('${photoDir.path}/$key.jpg');
+        if (!file.existsSync() || file.lengthSync() <= 0 || file.lengthSync() > 28000) continue;
+        photos[code.isNotEmpty ? code : name] = base64Encode(file.readAsBytesSync());
+      } catch (_) {}
+    }
+    return photos;
   }
 
   void unshareTeam(String ownerUid, String teamId) => _fire(_db?.collection(teams).doc(publicDocId(ownerUid, teamId)).delete());

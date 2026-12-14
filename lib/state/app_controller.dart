@@ -56,7 +56,7 @@ class AppController extends ChangeNotifier {
       auth: auth, matches: matches, teams: teams, tournaments: tournaments, clubs: clubs, manual: manual,
       images: images, pending: pending, firestoreAvailable: firebaseReady, onDataChanged: () => c.refresh(),
     );
-    final pub = PublicDirectory(available: firebaseReady, logoDir: Directory(p('logos')), prefs: prefs);
+    final pub = PublicDirectory(available: firebaseReady, logoDir: Directory(p('logos')), photoDir: Directory(p('photos')), prefs: prefs);
     c = AppController._(auth, matches, teams, tournaments, clubs, manual, images, sync, pub, prefs, root.path);
     sync.addListener(c.notifyListeners);
     auth.addListener(c._onAuth);
@@ -174,6 +174,42 @@ class AppController extends ChangeNotifier {
     images.delete('team_$teamId');
     sync.markItemPending('team_$teamId', EntityType.image, isDelete: true);
     notifyListeners();
+  }
+
+  String _playerPhotoKey(String name, String code) {
+    if (code.isNotEmpty) return 'player_c${code.toLowerCase()}';
+    var hash = 0;
+    for (final unit in name.trim().toLowerCase().codeUnits) {
+      hash = (31 * hash + unit) & 0xffffffff;
+    }
+    return 'player_p${hash.toRadixString(16)}';
+  }
+
+  void savePlayerPhoto(String name, String code, List<int> bytes) {
+    final key = _playerPhotoKey(name, code);
+    final file = images.fileForKey(key);
+    if (file == null) return;
+    file.writeAsBytesSync(bytes, flush: true);
+    sync.markItemPending(key, EntityType.image);
+    _reshareTeamsWithPlayer(name, code);
+    notifyListeners();
+  }
+
+  void removePlayerPhoto(String name, String code) {
+    final key = _playerPhotoKey(name, code);
+    images.delete(key);
+    sync.markItemPending(key, EntityType.image, isDelete: true);
+    _reshareTeamsWithPlayer(name, code);
+    notifyListeners();
+  }
+
+  void _reshareTeamsWithPlayer(String name, String code) {
+    for (final team in teams) {
+      final hasPlayer = code.isNotEmpty
+          ? team.playerCodes.contains(code)
+          : team.players.any((p) => p.toLowerCase() == name.toLowerCase());
+      if (hasPlayer) _shareTeam(team);
+    }
   }
 
   // ---------------------------------------------------------------- match flow

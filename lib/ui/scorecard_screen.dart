@@ -6,6 +6,7 @@ import '../core/ui/widgets.dart';
 import '../domain/scorecard_text.dart';
 import '../domain/insights.dart';
 import 'insights_screen.dart';
+import 'share_exports.dart';
 import '../domain/session.dart';
 import '../state/app_controller.dart';
 
@@ -25,7 +26,12 @@ class ScorecardScreen extends StatelessWidget {
       child: Scaffold(
         appBar: AppBar(
           title: Text(ScorecardText.title(s), style: context.tt.titleMedium),
-          actions: [IconButton(icon: const Icon(Icons.insights_rounded), tooltip: 'Insights', onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => InsightsScreen(session: s)))), IconButton(icon: const Icon(Icons.ios_share_rounded), onPressed: () => Share.share(ScorecardText.build(s)))],
+          actions: [
+            IconButton(icon: const Icon(Icons.picture_as_pdf_rounded), tooltip: 'Share scorecard as PDF', onPressed: () => shareMatchPdf(context, s)),
+            IconButton(icon: const Icon(Icons.image_rounded), tooltip: 'Share result image', onPressed: () => shareMatchCard(context, s)),
+            IconButton(icon: const Icon(Icons.insights_rounded), tooltip: 'Insights', onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => InsightsScreen(session: s)))),
+            IconButton(icon: const Icon(Icons.ios_share_rounded), tooltip: 'Share scorecard text', onPressed: () => Share.share(ScorecardText.build(s))),
+          ],
           bottom: TabBar(
             indicatorColor: context.cs.primary,
             labelColor: context.cs.primary,
