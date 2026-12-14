@@ -276,9 +276,16 @@ class _LiveList extends StatelessWidget {
     return StreamBuilder<List<PublicMatch>>(
       stream: dir.observeLive() as Stream<List<PublicMatch>>,
       builder: (c, snap) {
-        final now = DateTime.now().millisecondsSinceEpoch;
-        final l = (snap.data ?? []).where((m) => m.isLiveNow(now)).toList()..sort((a, b) => b.publishedAt.compareTo(a.publishedAt));
+        if (snap.hasError) {
+          return EmptyState(
+            icon: Icons.error_outline_rounded,
+            title: 'Could not load live matches',
+            message: '${snap.error}',
+          );
+        }
         if (!snap.hasData) return const Center(child: CircularProgressIndicator());
+        final now = DateTime.now().millisecondsSinceEpoch;
+        final l = snap.data!.where((m) => m.isLiveNow(now)).toList()..sort((a, b) => b.publishedAt.compareTo(a.publishedAt));
         if (l.isEmpty) return const EmptyState(icon: Icons.sensors_off_rounded, title: 'No live matches right now', message: 'Matches appear here while someone is scoring.');
         return ListView.separated(
           padding: const EdgeInsets.fromLTRB(20, 4, 20, 120),

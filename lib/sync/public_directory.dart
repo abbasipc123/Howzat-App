@@ -326,6 +326,7 @@ class PublicDirectory {
   Stream<List<PublicMatch>> observeLive() {
     final db = _db;
     if (db == null) return const Stream.empty();
+    // Keep the same bounded public live feed used by the original app.
     return db.collection(matches).where('live', isEqualTo: true).limit(pageSize).snapshots().map(
         (s) => s.docs.map((d) => PublicMatch.fromMap(d.id, d.data())).whereType<PublicMatch>().toList());
   }
