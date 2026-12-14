@@ -51,15 +51,23 @@ if "com.facebook.katana.provider.PlatformProvider" not in t:
 manifest.write_text(t)
 print("Android manifest patched")
 
+# Flutter's generated app Gradle file may not contain a dependencies block.
+# Always add RootEncoder, creating the block when needed, so the copied native
+# broadcast bridge can resolve com.pedro.* during Kotlin compilation.
 for name in ("android/app/build.gradle.kts", "android/app/build.gradle"):
     gradle = pathlib.Path(name)
     if gradle.exists():
         content = gradle.read_text()
         content = content.replace("minSdk = flutter.minSdkVersion", "minSdk = 23")
         content = content.replace("minSdkVersion flutter.minSdkVersion", "minSdkVersion 23")
-        if "RootEncoder:library" not in content:
-            dependency = '\n    implementation("com.github.pedroSG94.RootEncoder:library:2.6.4")\n'
-            content = content.replace("dependencies {", "dependencies {" + dependency, 1)
+        dependency_line = '    implementation("com.github.pedroSG94.RootEncoder:library:2.6.4")'
+        if "com.github.pedroSG94.RootEncoder:library" not in content:
+            match = re.search(r"(?m)^dependencies\s*\{", content)
+            if match:
+                insert_at = match.end()
+                content = content[:insert_at] + "\n" + dependency_line + content[insert_at:]
+            else:
+                content = content.rstrip() + "\n\ndependencies {\n" + dependency_line + "\n}\n"
         gradle.write_text(content)
         print("Android app configured in", name)
 
@@ -73,8 +81,9 @@ if settings.exists():
             settings.write_text(content)
             print("JitPack repository added")
 # Keep Java and Kotlin bytecode targets aligned for every Android module.
-# Register the Android Components callback before each subproject is evaluated.
-# This ensures finalizeDsl is registered before AGP finalizes the Android DSL.
+# Java compileOptions must be applied after each Android module's DSL has been
+# configured, but before AGP creates its compile tasks. androidComponents.finalizeDsl
+# provides that lifecycle point; afterEvaluate is deliberately not used.
 root_gradle = pathlib.Path("android/build.gradle.kts")
 if root_gradle.exists():
     groovy_config = pathlib.Path("android/jvm-target.gradle")
@@ -82,27 +91,29 @@ if root_gradle.exists():
 import org.gradle.api.JavaVersion
 import org.gradle.api.tasks.compile.JavaCompile
 
-// Register early, before Android subprojects apply their plugins.
-gradle.beforeProject { targetProject ->
-    if (targetProject != rootProject) {
-        targetProject.tasks.withType(JavaCompile).configureEach {
-            sourceCompatibility = JavaVersion.VERSION_17.toString()
-            targetCompatibility = JavaVersion.VERSION_17.toString()
-        }
+subprojects {
+    // Supplement the Android DSL setting for any JavaCompile task.
+    tasks.withType(JavaCompile).configureEach {
+        sourceCompatibility = JavaVersion.VERSION_17.toString()
+        targetCompatibility = JavaVersion.VERSION_17.toString()
+    }
 
-        ['com.android.application', 'com.android.library'].each { androidPlugin ->
-            targetProject.plugins.withId(androidPlugin) {
-                def androidComponents = targetProject.extensions.findByName('androidComponents')
-                if (androidComponents == null) {
-                    throw new GradleException(
-                        "Android Components extension not found for ${targetProject.path}; " +
-                        "cannot enforce Java 17 compatibility."
-                    )
-                }
-
-                // Called directly on the Android Components extension.
-                // The callback is registered as soon as the AGP plugin is applied.
-                androidComponents.finalizeDsl { androidExtension ->
+    // Override compileOptions after the module's Android DSL has been evaluated.
+    // This is what controls compileDebugJavaWithJavac's target compatibility.
+    ['com.android.application', 'com.android.library'].each { androidPlugin ->
+        project.plugins.withId(androidPlugin) {
+            def androidComponents = project.extensions.findByName('androidComponents')
+            if (androidComponents == null) {
+                throw new GradleException(
+                    "Android Components extension not found for ${project.path}; " +
+                    "cannot enforce Java 17 compatibility."
+                )
+            }
+            // Register through the Android Components DSL block. Calling
+            // finalizeDsl directly on the extension bypasses the DSL scope
+            // and can fail with "too late to call finalizeDsl".
+            project.extensions.configure('androidComponents') {
+                finalizeDsl { androidExtension ->
                     androidExtension.compileOptions.sourceCompatibility = JavaVersion.VERSION_17
                     androidExtension.compileOptions.targetCompatibility = JavaVersion.VERSION_17
                 }
