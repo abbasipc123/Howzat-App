@@ -71,15 +71,41 @@ for name in ("android/app/build.gradle.kts", "android/app/build.gradle"):
         gradle.write_text(content)
         print("Android app configured in", name)
 
-settings = pathlib.Path("android/settings.gradle.kts")
-if settings.exists():
-    content = settings.read_text()
-    if "jitpack.io" not in content:
-        index = content.rfind("mavenCentral()")
-        if index >= 0:
-            content = content[:index] + 'mavenCentral()\n        maven { url = uri("https://jitpack.io") }' + content[index + len("mavenCentral()") :]
-            settings.write_text(content)
-            print("JitPack repository added")
+# JitPack must be in the *dependency* repositories (not pluginManagement).
+# 1) Project-level: android/build.gradle(.kts) allprojects { repositories { } }
+# 2) Fallback: app module's own repositories block (always works for :app).
+JITPACK_KTS = '        maven { url = uri("https://jitpack.io") }'
+JITPACK_GROOVY = "        maven { url 'https://jitpack.io' }"
+
+
+def add_jitpack_project(path, line):
+    f = pathlib.Path(path)
+    if not f.exists():
+        return
+    c = f.read_text()
+    if "jitpack.io" in c:
+        return
+    m = re.search(r"allprojects\s*\{\s*repositories\s*\{", c)
+    if m:
+        c = c[: m.end()] + "\n" + line + c[m.end():]
+    else:
+        c = c.rstrip() + "\n\nallprojects {\n    repositories {\n" + line + "\n    }\n}\n"
+    f.write_text(c)
+    print("JitPack added to", path)
+
+
+add_jitpack_project("android/build.gradle.kts", JITPACK_KTS)
+add_jitpack_project("android/build.gradle", JITPACK_GROOVY)
+
+for name, line in (("android/app/build.gradle.kts", JITPACK_KTS), ("android/app/build.gradle", JITPACK_GROOVY)):
+    f = pathlib.Path(name)
+    if f.exists():
+        c = f.read_text()
+        if "jitpack.io" not in c:
+            c = c.rstrip() + "\n\nrepositories {\n" + line + "\n}\n"
+            f.write_text(c)
+            print("JitPack added to", name)
+
 # Align Java and Kotlin compile tasks across the app and every Android plugin.
 # Avoid AGP finalizeDsl: Flutter plugin projects may already have finalized
 # their Android DSL before this root script is applied.
