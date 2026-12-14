@@ -127,6 +127,31 @@ subprojects {
         }
     }
 }
+
+// Some plugins (e.g. flutter_facebook_auth 7.x) hardcode an old compileSdk (31)
+// while their androidx dependencies need 34+. Raise any library below 35.
+subprojects { sp ->
+    def raiseCompileSdk = { p ->
+        try {
+            if (p.hasProperty('android') && p.android.hasProperty('compileSdkVersion')) {
+                def cur = p.android.compileSdkVersion
+                def digits = (cur == null ? '' : cur.toString()).replaceAll("[^0-9]", "")
+                def n = digits ? digits.toInteger() : 0
+                if (n < 35) {
+                    p.android.compileSdkVersion(35)
+                    println "compileSdk raised to 35 for " + p.name
+                }
+            }
+        } catch (Exception e) {
+            println "compileSdk override skipped for " + p.name + ": " + e.message
+        }
+    }
+    if (sp.state.executed) {
+        raiseCompileSdk(sp)
+    } else {
+        sp.afterEvaluate { p -> raiseCompileSdk(p) }
+    }
+}
 """)
     marker_line = 'apply(from = "jvm-target.gradle")'
     root_content = root_gradle.read_text()
