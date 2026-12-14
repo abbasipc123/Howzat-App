@@ -302,6 +302,11 @@ class MatchCardView extends StatelessWidget {
           decoration: BoxDecoration(
             color: c.cardBase,
             borderRadius: BorderRadius.circular(26),
+          ),
+          // Paint the outline above the gradient child so it remains visible
+          // continuously around every corner, including the right edge.
+          foregroundDecoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(26),
             border: Border.all(color: c.border),
           ),
           child: top,
@@ -642,9 +647,12 @@ class PublicMatchCard extends StatelessWidget {
     }
 
     final resultText = [progress(), where ?? ''].where((e) => e.trim().isNotEmpty).join('\n');
+    // A public match marked as live should keep the same red Live badge used on Home,
+    // even when its freshness check has not yet classified it as live-now.
+    final showLiveBadge = live || match.live;
     return MatchCardView(
-      status: live ? MatchCardStatus.live : MatchCardStatus.completed,
-      statusLabel: !showStatus ? '' : (live ? 'Live' : (!match.live ? 'Completed' : 'Match centre')),
+      status: showLiveBadge ? MatchCardStatus.live : MatchCardStatus.completed,
+      statusLabel: !showStatus ? '' : (showLiveBadge ? 'Live' : 'Completed'),
       teamA: match.teamA,
       teamB: match.teamB,
       logoA: TeamLogoByName(name: match.teamA),
