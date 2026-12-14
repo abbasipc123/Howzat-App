@@ -88,7 +88,6 @@ class _CardColors {
       : dark = context.isDark,
         cs = context.cs {
     cardBase = dark ? const Color(0xFF101513) : cs.surfaceContainerHighest;
-    lowerPanel = dark ? const Color(0xFF080C0B) : cs.surface;
     border = dark ? const Color(0xFF1F2825) : cs.outline;
     divider = dark ? const Color(0xFF1E2522) : cs.outlineVariant;
     muted = dark ? const Color(0xFF9CA3AF) : cs.onSurfaceVariant;
@@ -99,7 +98,7 @@ class _CardColors {
   }
   final bool dark;
   final ColorScheme cs;
-  late final Color cardBase, lowerPanel, border, divider, muted, text, pill, pillText, formatPill;
+  late final Color cardBase, border, divider, muted, text, pill, pillText, formatPill;
 }
 
 /// The soft accent wash laid over a match card: strongest in the top-left corner, fading out.
@@ -149,8 +148,8 @@ class _PressableState extends State<_Pressable> {
 // =====================================================================================
 
 /// The one match card used across the app (port of MatchCard.kt): a status pill, date, time
-/// and format on top, "Team A vs Team B" with logos in the middle, and result text plus an
-/// optional footer (buttons and so on) in a darker panel underneath.
+/// and format on top, followed by "Team A vs Team B" with logos and scores. The card has one
+/// continuous surface; result/footer panels are intentionally omitted.
 class MatchCardView extends StatelessWidget {
   const MatchCardView({
     super.key,
@@ -271,12 +270,6 @@ class MatchCardView extends StatelessWidget {
       );
     }
 
-    final effective = (resultText != null && resultText!.trim().isNotEmpty)
-        ? resultText
-        : (status == MatchCardStatus.live && showLiveProgressText ? 'Match in progress' : null);
-    final tappableChevron = onClick != null && !hasResumeScoring;
-    final showLower = (effective != null && effective.trim().isNotEmpty) || footer != null || tappableChevron;
-
     final top = Container(
       width: double.infinity,
       decoration: BoxDecoration(gradient: matchCardWash(context, active: wash)),
@@ -299,37 +292,6 @@ class MatchCardView extends StatelessWidget {
       ]),
     );
 
-    Widget lower() {
-      final lowerGap = compact ? 8.0 : 12.0;
-      final children = <Widget>[];
-      if ((effective != null && effective.trim().isNotEmpty) || tappableChevron) {
-        children.add(Row(children: [
-          Expanded(
-            child: Text(
-              (effective == null || effective.trim().isEmpty) ? ' ' : effective,
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              textAlign: tappableChevron ? TextAlign.start : TextAlign.center,
-              style: tt.titleSmall?.copyWith(fontWeight: FontWeight.w500, color: c.dark ? const Color(0xFFF3F4F6) : c.cs.onSurface),
-            ),
-          ),
-          if (tappableChevron) Padding(padding: const EdgeInsets.only(left: 6), child: Icon(Icons.chevron_right_rounded, size: 20, color: c.muted)),
-        ]));
-      }
-      if (footer != null) {
-        if (children.isNotEmpty) children.add(SizedBox(height: lowerGap));
-        children.add(footer!);
-      }
-      return Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        Container(height: 1, color: c.dark ? c.divider : c.cs.outlineVariant),
-        Container(
-          color: c.lowerPanel,
-          padding: EdgeInsets.symmetric(horizontal: 16, vertical: footerVerticalPadding ?? (compact ? 12 : 16)),
-          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: children),
-        ),
-      ]);
-    }
-
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
       child: _Pressable(
@@ -337,8 +299,12 @@ class MatchCardView extends StatelessWidget {
         onLongPress: onLongPress,
         child: Container(
           clipBehavior: Clip.antiAlias,
-          decoration: BoxDecoration(color: c.cardBase, borderRadius: BorderRadius.circular(22), border: Border.all(color: c.border)),
-          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [top, if (showLower) lower()]),
+          decoration: BoxDecoration(
+            color: c.cardBase,
+            borderRadius: BorderRadius.circular(26),
+            border: Border.all(color: c.border),
+          ),
+          child: top,
         ),
       ),
     );
@@ -364,7 +330,7 @@ class MatchStyleCard extends StatelessWidget {
         child: Container(
           clipBehavior: Clip.antiAlias,
           width: double.infinity,
-          decoration: BoxDecoration(color: c.cardBase, borderRadius: BorderRadius.circular(22), border: Border.all(color: c.border)),
+          decoration: BoxDecoration(color: c.cardBase, borderRadius: BorderRadius.circular(26), border: Border.all(color: c.border)),
           child: Container(decoration: BoxDecoration(gradient: matchCardWash(context, active: active)), padding: EdgeInsets.all(padding), child: child),
         ),
       ),
