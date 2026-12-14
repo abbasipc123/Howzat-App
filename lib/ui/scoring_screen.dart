@@ -10,6 +10,7 @@ import '../domain/session.dart';
 import '../state/app_controller.dart';
 import 'lineup_screen.dart';
 import 'share_exports.dart';
+import 'broadcast_screen.dart';
 import 'edit_balls_screen.dart';
 import 'match_tabs.dart';
 import '../domain/insights.dart';
@@ -121,6 +122,11 @@ class _ScoringScreenState extends State<ScoringScreen> {
       appBar: AppBar(
         title: Text(ScorecardText.title(s), style: context.tt.titleMedium),
         actions: [
+          IconButton(
+            tooltip: 'Live broadcast',
+            onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const BroadcastScreen())),
+            icon: const Icon(Icons.videocam_rounded),
+          ),
           Padding(
             padding: const EdgeInsets.only(right: 2),
             child: FilledButton.tonal(

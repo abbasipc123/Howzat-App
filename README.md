@@ -24,6 +24,22 @@ Stats (batting/bowling/fielding/MVP leaderboards, records, player profiles, peri
 ## Phase 3b added
 Second scorer (add by username, live two-phone scoring with take-over/take-back, invites on Home), man of the match, match insights (run chart, over by over, partnerships, required rate).
 
-## Still to port (Phase 4)
-Player photos in public teams,
-Facebook login, PDF/share-card images, Broadcast (RootEncoder / Facebook Live).
+## Phase 4 progress
+
+### Phase 4A
+- Added player photo management to saved teams, using stable player IDs where available and name-based keys for older players.
+- Player photos are included in public team documents and re-shared when changed or removed.
+- Added paginated PDF scorecard export through the system share sheet.
+- Added a branded PNG match-result card with innings scores, result, and Man of the Match; it can be shared through the system share sheet.
+
+### Phase 4B
+- Added Android RootEncoder camera preview and RTMP/RTMPS streaming bridge (native host files are copied into the generated Android shell by `tools/patch_android.py`).
+- Added live broadcast screen from the scoring screen, with 480p/720p/1080p quality selection, camera switching, start/stop controls, connection status, and encrypted stream-key storage.
+- Added a live score strip overlay (team, score, overs, current batters) that refreshes as the match changes.
+- Facebook account login, Page selection and automated Facebook Live creation remain for Phase 4C; custom RTMP/RTMPS streaming is available in this increment.
+
+### Remaining Phase 4 work
+- Facebook account login, Page selection, permissions, and automated Facebook Live creation/ending.
+- Broadcast overlay customization (styles, positions, presets, scorecard/summary overlays) from the old app.
+- Verify player-photo rendering in every relevant local screen and preserve legacy photo migration behaviour.
+- Device-level verification of camera permissions, encoder compatibility, reconnect behaviour, RTMP/RTMPS destinations, and score overlay rendering.
