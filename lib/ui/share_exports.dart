@@ -4,6 +4,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show RenderRepaintBoundary;
 import 'package:path_provider/path_provider.dart';
+import 'package:pdf/pdf.dart' as pdf;
 import 'package:pdf/widgets.dart' as pw;
 import 'package:share_plus/share_plus.dart';
 
@@ -17,7 +18,7 @@ Future<void> shareMatchPdf(BuildContext context, MatchSession session) async {
     final document = pw.Document();
     final lines = ScorecardText.build(session).split('\n');
     document.addPage(pw.MultiPage(
-      pageFormat: pw.PdfPageFormat.a4,
+      pageFormat: pdf.PdfPageFormat.a4,
       margin: const pw.EdgeInsets.all(32),
       build: (_) => [
         pw.Text('HOWZAT', style: pw.TextStyle(fontSize: 20, fontWeight: pw.FontWeight.bold)),
