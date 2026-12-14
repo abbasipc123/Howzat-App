@@ -73,9 +73,8 @@ if settings.exists():
             settings.write_text(content)
             print("JitPack repository added")
 # Keep Java and Kotlin bytecode targets aligned for every Android module.
-# Java compileOptions must be applied after each Android module's DSL has been
-# configured, but before AGP creates its compile tasks. androidComponents.finalizeDsl
-# provides that lifecycle point; afterEvaluate is deliberately not used.
+# Register the Android Components callback before each subproject is evaluated.
+# This ensures finalizeDsl is registered before AGP finalizes the Android DSL.
 root_gradle = pathlib.Path("android/build.gradle.kts")
 if root_gradle.exists():
     groovy_config = pathlib.Path("android/jvm-target.gradle")
@@ -83,29 +82,27 @@ if root_gradle.exists():
 import org.gradle.api.JavaVersion
 import org.gradle.api.tasks.compile.JavaCompile
 
-subprojects {
-    // Supplement the Android DSL setting for any JavaCompile task.
-    tasks.withType(JavaCompile).configureEach {
-        sourceCompatibility = JavaVersion.VERSION_17.toString()
-        targetCompatibility = JavaVersion.VERSION_17.toString()
-    }
+// Register early, before Android subprojects apply their plugins.
+gradle.beforeProject { targetProject ->
+    if (targetProject != rootProject) {
+        targetProject.tasks.withType(JavaCompile).configureEach {
+            sourceCompatibility = JavaVersion.VERSION_17.toString()
+            targetCompatibility = JavaVersion.VERSION_17.toString()
+        }
 
-    // Override compileOptions after the module's Android DSL has been evaluated.
-    // This is what controls compileDebugJavaWithJavac's target compatibility.
-    ['com.android.application', 'com.android.library'].each { androidPlugin ->
-        project.plugins.withId(androidPlugin) {
-            def androidComponents = project.extensions.findByName('androidComponents')
-            if (androidComponents == null) {
-                throw new GradleException(
-                    "Android Components extension not found for ${project.path}; " +
-                    "cannot enforce Java 17 compatibility."
-                )
-            }
-            // Register through the Android Components DSL block. Calling
-            // finalizeDsl directly on the extension bypasses the DSL scope
-            // and can fail with "too late to call finalizeDsl".
-            project.extensions.configure('androidComponents') {
-                finalizeDsl { androidExtension ->
+        ['com.android.application', 'com.android.library'].each { androidPlugin ->
+            targetProject.plugins.withId(androidPlugin) {
+                def androidComponents = targetProject.extensions.findByName('androidComponents')
+                if (androidComponents == null) {
+                    throw new GradleException(
+                        "Android Components extension not found for ${targetProject.path}; " +
+                        "cannot enforce Java 17 compatibility."
+                    )
+                }
+
+                // Called directly on the Android Components extension.
+                // The callback is registered as soon as the AGP plugin is applied.
+                androidComponents.finalizeDsl { androidExtension ->
                     androidExtension.compileOptions.sourceCompatibility = JavaVersion.VERSION_17
                     androidExtension.compileOptions.targetCompatibility = JavaVersion.VERSION_17
                 }
