@@ -62,7 +62,7 @@ class MainActivity : FlutterActivity() {
                             val encoded = call.argument<String>("png")
                             val height = call.argument<Int>("streamHeight") ?: 720
                             val bitmap = encoded?.let { BitmapFactory.decodeByteArray(Base64.decode(it, Base64.DEFAULT), 0, Base64.decode(it, Base64.DEFAULT).size) }
-                            engine.setOverlay(bitmap, height)
+                            engine.setOverlay(bitmap, height, call.argument<String>("position") ?: "bottom")
                             result.success(true)
                         }
                         else -> result.notImplemented()

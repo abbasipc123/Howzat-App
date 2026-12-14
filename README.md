@@ -36,10 +36,16 @@ Second scorer (add by username, live two-phone scoring with take-over/take-back,
 - Added Android RootEncoder camera preview and RTMP/RTMPS streaming bridge (native host files are copied into the generated Android shell by `tools/patch_android.py`).
 - Added live broadcast screen from the scoring screen, with 480p/720p/1080p quality selection, camera switching, start/stop controls, connection status, and encrypted stream-key storage.
 - Added a live score strip overlay (team, score, overs, current batters) that refreshes as the match changes.
-- Facebook account login, Page selection and automated Facebook Live creation remain for Phase 4C; custom RTMP/RTMPS streaming is available in this increment.
+- Facebook account login and automated Page/profile Live creation were added in Phase 4C; custom RTMP/RTMPS streaming remains available as a fallback.
 
-### Remaining Phase 4 work
-- Facebook account login, Page selection, permissions, and automated Facebook Live creation/ending.
-- Broadcast overlay customization (styles, positions, presets, scorecard/summary overlays) from the old app.
+### Phase 4C
+- Added Facebook Login using the Facebook app configuration already present in the old Android app.
+- Added secure storage for the Facebook user token and connected-account label; Page access tokens are held in memory only.
+- Added Facebook profile/Page destination loading, audience selection for profile broadcasts, title/description, automatic Live Video creation, RTMPS ingest, and end-live request when the stream is stopped.
+- Added three broadcast overlay content modes (live score, compact scorecard, match summary), three visual presets (Classic, Stadium, World Cup), top/bottom placement, opacity, and toggles for batter, bowler, and over details. Overlay preferences persist on-device.
+- Kept manual RTMP/RTMPS streaming as a separate fallback destination.
+
+### Remaining Phase 4 verification
+- Meta must have the Android package `com.localcricket.app` and the debug/release signing key hashes configured. The Facebook app must grant the requested permissions and be approved or used by an eligible app-role tester. Meta may enforce the 60-day account and 100-follower eligibility rules for Live Video.
+- Device-level verification is still required for Facebook login callback, Page permissions, Live Video creation/ending, camera permissions, encoder compatibility, reconnect behaviour, RTMP/RTMPS destinations, and overlay placement/rendering.
 - Verify player-photo rendering in every relevant local screen and preserve legacy photo migration behaviour.
-- Device-level verification of camera permissions, encoder compatibility, reconnect behaviour, RTMP/RTMPS destinations, and score overlay rendering.

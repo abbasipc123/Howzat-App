@@ -23,8 +23,9 @@ class BroadcastService {
 
   static Future<void> stop() => _methods.invokeMethod('stopStream');
   static Future<void> switchCamera() => _methods.invokeMethod('switchCamera');
-  static Future<void> setOverlay(String pngBase64, int streamHeight) => _methods.invokeMethod('setOverlay', {
+  static Future<void> setOverlay(String pngBase64, int streamHeight, String position) => _methods.invokeMethod('setOverlay', {
         'png': pngBase64,
         'streamHeight': streamHeight,
+        'position': position,
       });
 }
