@@ -72,3 +72,25 @@ if settings.exists():
             content = content[:index] + 'mavenCentral()\n        maven { url = uri("https://jitpack.io") }' + content[index + len("mavenCentral()") :]
             settings.write_text(content)
             print("JitPack repository added")
+# Keep Java and Kotlin bytecode targets aligned for Android plugins.
+# flutter_facebook_auth currently configures Kotlin for JVM 17 while some
+# Android library Java tasks otherwise inherit JVM 11 from Flutter's template.
+root_gradle = pathlib.Path("android/build.gradle.kts")
+if root_gradle.exists():
+    groovy_config = pathlib.Path("android/jvm-target.gradle")
+    groovy_config.write_text("""// Applied by patch_android.py to every Android subproject.
+// Configure JavaCompile tasks directly so Gradle task validation sees JVM 17
+// for Android libraries as well as the app module.
+subprojects {
+    tasks.withType(org.gradle.api.tasks.compile.JavaCompile).configureEach {
+        sourceCompatibility = '17'
+        targetCompatibility = '17'
+    }
+}
+""")
+    marker = 'apply(from = "jvm-target.gradle")'
+    root_content = root_gradle.read_text()
+    if marker not in root_content:
+        root_gradle.write_text(root_content.rstrip() + "\n\n" + marker + "\n")
+    print("Java 17 compatibility applied to Android subprojects")
+

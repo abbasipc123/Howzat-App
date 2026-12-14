@@ -49,3 +49,7 @@ Second scorer (add by username, live two-phone scoring with take-over/take-back,
 - Meta must have the Android package `com.localcricket.app` and the debug/release signing key hashes configured. The Facebook app must grant the requested permissions and be approved or used by an eligible app-role tester. Meta may enforce the 60-day account and 100-follower eligibility rules for Live Video.
 - Device-level verification is still required for Facebook login callback, Page permissions, Live Video creation/ending, camera permissions, encoder compatibility, reconnect behaviour, RTMP/RTMPS destinations, and overlay placement/rendering.
 - Verify player-photo rendering in every relevant local screen and preserve legacy photo migration behaviour.
+
+
+### Android build compatibility
+The Android patch configures every Android subproject JavaCompile task to target JVM 17, matching Kotlin plugin targets and avoiding Java 11 / Kotlin 17 compatibility failures.
