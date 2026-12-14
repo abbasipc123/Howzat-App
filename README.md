@@ -52,4 +52,4 @@ Second scorer (add by username, live two-phone scoring with take-over/take-back,
 
 
 ### Android build compatibility
-The Android patch applies Java 17 compatibility after each Android subproject has configured its own build script. It sets both Android compileOptions and JavaCompile task targets to JVM 17, matching Kotlin plugin targets (including flutter_facebook_auth).
+The Android patch configures every Android subproject JavaCompile task to target JVM 17 using lazy task configuration (without afterEvaluate hooks), matching Kotlin plugin targets such as flutter_facebook_auth.
