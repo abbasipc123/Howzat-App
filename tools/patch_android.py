@@ -72,19 +72,30 @@ if settings.exists():
             content = content[:index] + 'mavenCentral()\n        maven { url = uri("https://jitpack.io") }' + content[index + len("mavenCentral()") :]
             settings.write_text(content)
             print("JitPack repository added")
-# Keep Java and Kotlin bytecode targets aligned for Android plugins.
-# flutter_facebook_auth currently configures Kotlin for JVM 17 while some
-# Android library Java tasks otherwise inherit JVM 11 from Flutter's template.
+# Keep Java and Kotlin bytecode targets aligned for every Android plugin.
+# Some plugins (including flutter_facebook_auth) set Kotlin to JVM 17 while
+# their JavaCompile tasks inherit Java 11 from the generated Flutter template.
+# Apply this after each subproject's build script so its own android block
+# cannot overwrite the compatibility settings.
 root_gradle = pathlib.Path("android/build.gradle.kts")
 if root_gradle.exists():
     groovy_config = pathlib.Path("android/jvm-target.gradle")
-    groovy_config.write_text("""// Applied by patch_android.py to every Android subproject.
-// Configure JavaCompile tasks directly so Gradle task validation sees JVM 17
-// for Android libraries as well as the app module.
+    groovy_config.write_text("""// Applied from the root Android Gradle build file.
+// Run after each Android plugin's build script has configured its android block.
 subprojects {
-    tasks.withType(org.gradle.api.tasks.compile.JavaCompile).configureEach {
-        sourceCompatibility = '17'
-        targetCompatibility = '17'
+    afterEvaluate { project ->
+        def androidExtension = project.extensions.findByName('android')
+        if (androidExtension != null) {
+            androidExtension.compileOptions.sourceCompatibility = JavaVersion.VERSION_17
+            androidExtension.compileOptions.targetCompatibility = JavaVersion.VERSION_17
+        }
+
+        // Also set the task properties directly; Gradle's JVM target validation
+        // compares JavaCompile tasks against Kotlin compile tasks.
+        project.tasks.withType(org.gradle.api.tasks.compile.JavaCompile).configureEach {
+            sourceCompatibility = '17'
+            targetCompatibility = '17'
+        }
     }
 }
 """)
@@ -92,5 +103,4 @@ subprojects {
     root_content = root_gradle.read_text()
     if marker not in root_content:
         root_gradle.write_text(root_content.rstrip() + "\n\n" + marker + "\n")
-    print("Java 17 compatibility applied to Android subprojects")
-
+    print("Java 17 compatibility applied after Android subproject configuration")
