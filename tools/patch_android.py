@@ -72,22 +72,40 @@ if settings.exists():
             content = content[:index] + 'mavenCentral()\n        maven { url = uri("https://jitpack.io") }' + content[index + len("mavenCentral()") :]
             settings.write_text(content)
             print("JitPack repository added")
-# Keep Java and Kotlin bytecode targets aligned for every Android plugin.
-# Flutter's generated template may leave JavaCompile at 11 while a plugin
-# (for example flutter_facebook_auth) configures Kotlin compilation for 17.
-# Do not use afterEvaluate here: this script is applied from the root build
-# and some Flutter/Gradle configurations have already evaluated subprojects.
+# Keep Java and Kotlin bytecode targets aligned for every Android module.
+# Java compileOptions must be applied after each Android module's DSL has been
+# configured, but before AGP creates its compile tasks. androidComponents.finalizeDsl
+# provides that lifecycle point; afterEvaluate is deliberately not used.
 root_gradle = pathlib.Path("android/build.gradle.kts")
 if root_gradle.exists():
     groovy_config = pathlib.Path("android/jvm-target.gradle")
     groovy_config.write_text("""// Applied from android/build.gradle.kts.
-// Configure Java compile tasks lazily; no afterEvaluate hooks are used.
+import org.gradle.api.JavaVersion
 import org.gradle.api.tasks.compile.JavaCompile
 
 subprojects {
+    // Supplement the Android DSL setting for any JavaCompile task.
     tasks.withType(JavaCompile).configureEach {
-        sourceCompatibility = '17'
-        targetCompatibility = '17'
+        sourceCompatibility = JavaVersion.VERSION_17.toString()
+        targetCompatibility = JavaVersion.VERSION_17.toString()
+    }
+
+    // Override compileOptions after the module's Android DSL has been evaluated.
+    // This is what controls compileDebugJavaWithJavac's target compatibility.
+    ['com.android.application', 'com.android.library'].each { androidPlugin ->
+        project.plugins.withId(androidPlugin) {
+            def androidComponents = project.extensions.findByName('androidComponents')
+            if (androidComponents == null) {
+                throw new GradleException(
+                    "Android Components extension not found for ${project.path}; " +
+                    "cannot enforce Java 17 compatibility."
+                )
+            }
+            androidComponents.finalizeDsl { androidExtension ->
+                androidExtension.compileOptions.sourceCompatibility = JavaVersion.VERSION_17
+                androidExtension.compileOptions.targetCompatibility = JavaVersion.VERSION_17
+            }
+        }
     }
 }
 """)
@@ -95,4 +113,4 @@ subprojects {
     root_content = root_gradle.read_text()
     if marker not in root_content:
         root_gradle.write_text(root_content.rstrip() + "\n\n" + marker + "\n")
-    print("JavaCompile tasks configured for JVM 17 without afterEvaluate")
+    print("Android compileOptions and JavaCompile tasks configured for JVM 17")
