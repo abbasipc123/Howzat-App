@@ -101,9 +101,14 @@ subprojects {
                     "cannot enforce Java 17 compatibility."
                 )
             }
-            androidComponents.finalizeDsl { androidExtension ->
-                androidExtension.compileOptions.sourceCompatibility = JavaVersion.VERSION_17
-                androidExtension.compileOptions.targetCompatibility = JavaVersion.VERSION_17
+            // Register through the Android Components DSL block. Calling
+            // finalizeDsl directly on the extension bypasses the DSL scope
+            // and can fail with "too late to call finalizeDsl".
+            project.extensions.configure('androidComponents') {
+                finalizeDsl { androidExtension ->
+                    androidExtension.compileOptions.sourceCompatibility = JavaVersion.VERSION_17
+                    androidExtension.compileOptions.targetCompatibility = JavaVersion.VERSION_17
+                }
             }
         }
     }
