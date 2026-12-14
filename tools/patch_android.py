@@ -136,3 +136,14 @@ subprojects {
     )
     root_gradle.write_text(root_content.rstrip() + "\n\n" + marker_line + "\n")
     print("Java and Kotlin compile tasks aligned to JVM 17 without finalizeDsl")
+
+# Some plugins (e.g. flutter_facebook_auth) compile Java at 11 while Kotlin
+# defaults to 17. Downgrade Kotlin's strict JVM-target check to a warning so the
+# build proceeds; the mixed bytecode levels are safe for Android (D8 desugars).
+props = pathlib.Path("android/gradle.properties")
+existing = props.read_text() if props.exists() else ""
+if "kotlin.jvm.target.validation.mode" not in existing:
+    if existing and not existing.endswith("\n"):
+        existing += "\n"
+    props.write_text(existing + "kotlin.jvm.target.validation.mode=warning\n")
+    print("Kotlin JVM target validation set to warning")
