@@ -36,7 +36,6 @@ class RootEncoderEngine(context: Context) : StreamEngine {
     private var surfaceWasLost = false
     private var bar: Bitmap? = null
     private var barStreamHeight = 0
-    private var barPosition = "bottom"
 
     private val connectChecker = object : ConnectChecker {
         override fun onConnectionStarted(url: String) {}
@@ -164,10 +163,9 @@ class RootEncoderEngine(context: Context) : StreamEngine {
         runCatching { camera?.switchCamera() }
     }
 
-    override fun setOverlay(bar: Bitmap?, streamHeight: Int, position: String) {
+    override fun setOverlay(bar: Bitmap?, streamHeight: Int) {
         this.bar = bar
         this.barStreamHeight = streamHeight
-        this.barPosition = if (position == "top") "top" else "bottom"
         applyBar()
     }
 
@@ -220,7 +218,7 @@ class RootEncoderEngine(context: Context) : StreamEngine {
             f.setImage(copy)
             val percent = picture.height * 100f / barStreamHeight
             f.setScale(100f, percent)
-            f.setPosition(0f, if (barPosition == "top") 0f else 100f - percent)
+            f.setPosition(0f, 100f - percent)
             shownBar = true
         }.onFailure { Log.w(TAG, "overlay failed", it) }
     }

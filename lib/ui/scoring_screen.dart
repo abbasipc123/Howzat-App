@@ -11,6 +11,7 @@ import '../state/app_controller.dart';
 import 'lineup_screen.dart';
 import 'share_exports.dart';
 import 'broadcast_screen.dart';
+import 'broadcast_customizer_screen.dart';
 import 'edit_balls_screen.dart';
 import 'match_tabs.dart';
 import '../domain/insights.dart';
@@ -122,11 +123,7 @@ class _ScoringScreenState extends State<ScoringScreen> {
       appBar: AppBar(
         title: Text(ScorecardText.title(s), style: context.tt.titleMedium),
         actions: [
-          IconButton(
-            tooltip: 'Live broadcast',
-            onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const BroadcastScreen())),
-            icon: const Icon(Icons.videocam_rounded),
-          ),
+          const Padding(padding: EdgeInsets.only(right: 8), child: BroadcastPill()),
           Padding(
             padding: const EdgeInsets.only(right: 2),
             child: FilledButton.tonal(
@@ -181,6 +178,7 @@ class _ScoringScreenState extends State<ScoringScreen> {
               ]),
             ),
           ),
+        if (app.scoringAsSecondPhone) ...[_cameraControls(context, app), const SizedBox(height: 12)],
         _scoreHero(context, s, rec),
         const SizedBox(height: 12),
         if (st.strikerId != null || st.nonStrikerId != null) _crease(context, rec, nm),
@@ -191,6 +189,34 @@ class _ScoringScreenState extends State<ScoringScreen> {
         const SizedBox(height: 16),
         body,
         if (app.saveWarning != null) Padding(padding: const EdgeInsets.only(top: 12), child: Text(app.saveWarning!, style: TextStyle(color: context.cs.error))),
+      ]),
+    );
+  }
+
+  // ----------------------------------------------------------------- camera phone controls
+  Widget _cameraControls(BuildContext context, AppController app) {
+    const presets = [(0, 'Default'), (1, 'Preset 1'), (2, 'Preset 2'), (3, 'Preset 3'), (4, 'Fox Sports'), (5, 'Sky Sports'), (6, 'World Cup')];
+    const modes = [('LIVE_SCORE', 'Live'), ('BATTING_SCORECARD', 'Batting'), ('BOWLING_SCORECARD', 'Bowling'), ('INNINGS_SUMMARY', 'Summary')];
+    return AppCard(
+      padding: const EdgeInsets.all(8),
+      child: Row(children: [
+        Expanded(child: OutlinedButton(onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const BroadcastCustomizerScreen())), child: const Text('Graphics'))),
+        const SizedBox(width: 6),
+        Expanded(
+          child: PopupMenuButton<int>(
+            onSelected: (slot) => app.sendRemoteBroadcastCommand('preset', {'slot': slot}),
+            itemBuilder: (_) => [for (final (slot, name) in presets) PopupMenuItem(value: slot, child: Text(name))],
+            child: const IgnorePointer(child: OutlinedButton(onPressed: null, child: Text('Preset ▾'))),
+          ),
+        ),
+        const SizedBox(width: 6),
+        Expanded(
+          child: PopupMenuButton<String>(
+            onSelected: (m) => app.sendRemoteBroadcastCommand('overlay_mode', {'mode': m}),
+            itemBuilder: (_) => [for (final (m, name) in modes) PopupMenuItem(value: m, child: Text(name))],
+            child: const IgnorePointer(child: OutlinedButton(onPressed: null, child: Text('Overlay ▾'))),
+          ),
+        ),
       ]),
     );
   }

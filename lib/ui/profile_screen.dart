@@ -7,6 +7,7 @@ import '../core/ui/widgets.dart';
 import '../domain/stats.dart';
 import '../state/app_controller.dart';
 import 'stats_screen.dart';
+import 'broadcast_customizer_screen.dart';
 
 /// Your own name and photo (kept on this phone only) plus your stats if a player matches your name.
 class ProfileScreen extends StatefulWidget {
@@ -59,6 +60,16 @@ class _ProfileScreenState extends State<ProfileScreen> {
         TextField(controller: _name, textCapitalization: TextCapitalization.words, decoration: const InputDecoration(labelText: 'Your name'), onChanged: app.saveProfileName),
         const SizedBox(height: 8),
         Text('Your name and photo stay on this phone only.', style: context.tt.bodySmall),
+        const SectionHeader('Live streaming'),
+        AppCard(
+          onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const BroadcastCustomizerScreen())),
+          child: Row(children: [
+            const Icon(Icons.palette_rounded),
+            const SizedBox(width: 12),
+            Expanded(child: Text('Scoreboard Presets & Customizer', style: context.tt.titleSmall)),
+            const Icon(Icons.chevron_right_rounded),
+          ]),
+        ),
         const SectionHeader('Your stats'),
         if (mine == null)
           AppCard(child: Text('Stats appear once a player in your matches has the same name as you.', style: context.tt.bodySmall))

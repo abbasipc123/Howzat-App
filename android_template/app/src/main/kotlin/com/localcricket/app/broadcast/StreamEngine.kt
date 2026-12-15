@@ -52,8 +52,8 @@ interface StreamEngine {
 
     fun switchCamera()
 
-    /** The score graphic, placed at the top or bottom of the video. Null removes it. */
-    fun setOverlay(bar: Bitmap?, streamHeight: Int, position: String)
+    /** The score bar picture, laid along the bottom of the video. Null removes it. */
+    fun setOverlay(bar: Bitmap?, streamHeight: Int)
 
     /** Frees the camera and encoders for good. */
     fun release()

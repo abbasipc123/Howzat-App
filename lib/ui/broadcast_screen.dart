@@ -1,18 +1,56 @@
 import 'dart:async';
-import 'dart:convert';
 import 'dart:io';
-import 'dart:ui' as ui;
+import 'dart:math' as math;
+import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter_secure_storage/flutter_secure_storage.dart';
-import 'package:provider/provider.dart';
 import 'package:permission_handler/permission_handler.dart';
-import 'package:shared_preferences/shared_preferences.dart';
+import 'package:provider/provider.dart';
+import '../broadcast/broadcast_hub.dart';
 import '../broadcast/broadcast_service.dart';
-import '../broadcast/facebook_live_service.dart';
+import '../core/theme/app_theme.dart';
+import '../core/ui/widgets.dart';
 import '../domain/session.dart';
 import '../state/app_controller.dart';
+import 'broadcast_lineup_picker.dart';
+import 'broadcast_scoring_pad.dart';
+import 'go_live_dialog.dart';
 
+const liveRed = Color(0xFFDC2626);
+
+/// The "Go live" / "● LIVE" button the scoring screen shows.
+class BroadcastPill extends StatelessWidget {
+  const BroadcastPill({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final app = context.watch<AppController>();
+    final second = app.scoringAsSecondPhone;
+    final live = second || context.watch<BroadcastHub>().isActive;
+    return Material(
+      color: live ? liveRed : context.cs.surfaceContainerHighest,
+      shape: StadiumBorder(side: live ? BorderSide.none : BorderSide(color: context.cs.outlineVariant)),
+      child: InkWell(
+        customBorder: const StadiumBorder(),
+        // The second scorer scores a match the other phone is filming: only the red badge there.
+        onTap: second ? null : () => Navigator.push(context, MaterialPageRoute(builder: (_) => const BroadcastScreen())),
+        child: Padding(
+          padding: EdgeInsets.symmetric(horizontal: live ? 12 : 16, vertical: 6),
+          child: Text(
+            live ? '● LIVE' : 'GO\nLIVE',
+            textAlign: TextAlign.center,
+            style: context.tt.labelMedium?.copyWith(fontWeight: FontWeight.bold, height: 1.15, color: live ? Colors.white : context.cs.onSurface),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// One-phone broadcast: the camera picture on the left, the scoring pad on the right.
+/// Scoring here is the same scoring as everywhere else.
 class BroadcastScreen extends StatefulWidget {
   const BroadcastScreen({super.key});
   @override
@@ -20,406 +58,486 @@ class BroadcastScreen extends StatefulWidget {
 }
 
 class _BroadcastScreenState extends State<BroadcastScreen> {
-  static const _secure = FlutterSecureStorage();
-  final _server = TextEditingController(text: 'rtmps://a.rtmps.youtube.com:443/live2');
-  final _key = TextEditingController();
-  final _fbTitle = TextEditingController(text: 'Live cricket match');
-  final _fbDescription = TextEditingController(text: 'Live cricket action powered by Howzat.');
-  StreamSubscription<Map<String, dynamic>>? _events;
-  String _quality = '720p';
-  String _status = 'Ready';
-  String? _error;
-  bool _busy = false;
-  bool _showKey = false;
-  bool _permissionsReady = false;
-  bool _fbBusy = false;
-  bool _overlayExpanded = false;
-  bool _showBatters = true;
-  bool _showBowler = true;
-  bool _showOver = true;
-  double _overlayOpacity = .94;
-  String _overlayPreset = 'Classic';
-  String _overlayMode = 'Live score';
-  String _overlayPosition = 'Bottom';
-  String _fbPrivacy = 'EVERYONE';
-  String? _fbAccount;
-  List<FacebookLiveDestination> _fbDestinations = const [];
-  FacebookLiveDestination? _fbDestination;
-  FacebookLiveSession? _fbLiveSession;
-  MatchSession? _lastOverlaySession;
+  late final BroadcastHub _hub;
+  final _previewKey = GlobalKey();
+  GraphicsSettings _settings = const GraphicsSettings({});
+  bool _granted = false;
+  bool _choosingLineup = false;
+  Timer? _clock;
+
+  bool get _android => Platform.isAndroid;
 
   @override
   void initState() {
     super.initState();
-    if (Platform.isAndroid) {
-      SystemChrome.setPreferredOrientations(const [DeviceOrientation.landscapeLeft, DeviceOrientation.landscapeRight]);
-    }
-    _load();
-    _events = BroadcastService.events.listen((event) {
-      if (!mounted) return;
-      final status = '${event['status'] ?? 'unknown'}';
-      setState(() {
-        _status = switch (status) {
-          'connected' => 'LIVE · Connected',
-          'disconnected' => 'Disconnected',
-          'authFailed' => 'Stream key rejected',
-          'failed' => 'Connection failed',
-          _ => status,
-        };
-        _error = event['message']?.toString();
-      });
-    }, onError: (Object e) {
-      if (mounted) setState(() => _error = 'Broadcast status unavailable: $e');
+    _hub = context.read<BroadcastHub>();
+    _hub.addListener(_reloadSettings);
+    SystemChrome.setPreferredOrientations(const [DeviceOrientation.landscapeLeft, DeviceOrientation.landscapeRight]);
+    // Seconds on air, ticking only while live.
+    _clock = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (mounted && _hub.status.liveSince != null) setState(() {});
     });
-  }
-
-  Future<void> _load() async {
-    if (Platform.isAndroid) {
-      final permissions = await [Permission.camera, Permission.microphone].request();
-      _permissionsReady = permissions.values.every((p) => p.isGranted);
-      if (!_permissionsReady && mounted) _error = 'Camera and microphone permissions are required to broadcast.';
-    } else {
-      _permissionsReady = true;
-    }
-    final prefs = await SharedPreferences.getInstance();
-    _server.text = prefs.getString('broadcast_server') ?? _server.text;
-    _quality = prefs.getString('broadcast_quality') ?? '720p';
-    _overlayPreset = prefs.getString('broadcast_overlay_preset') ?? 'Classic';
-    _overlayMode = prefs.getString('broadcast_overlay_mode') ?? 'Live score';
-    _overlayPosition = prefs.getString('broadcast_overlay_position') ?? 'Bottom';
-    _overlayOpacity = prefs.getDouble('broadcast_overlay_opacity') ?? .94;
-    _showBatters = prefs.getBool('broadcast_overlay_batters') ?? true;
-    _showBowler = prefs.getBool('broadcast_overlay_bowler') ?? true;
-    _showOver = prefs.getBool('broadcast_overlay_over') ?? true;
-    _key.text = await _secure.read(key: 'broadcast_stream_key') ?? '';
-    _fbAccount = await FacebookLiveService.instance.connectedAccount;
-    if (mounted) {
-      setState(() {});
-      if (Platform.isAndroid && _permissionsReady) {
-        try { await BroadcastService.startPreview(_quality); } catch (_) {}
-      }
-    }
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      _hub.screenOpened();
+      _reloadSettings();
+      _askPermissions();
+    });
   }
 
   @override
   void dispose() {
-    final live = _fbLiveSession;
-    if (live != null) {
-      unawaited(BroadcastService.stop().catchError((_) {}));
-      unawaited(FacebookLiveService.instance.endLive(live).catchError((_) {}));
-    }
-    _events?.cancel();
-    _server.dispose();
-    _key.dispose();
-    _fbTitle.dispose();
-    _fbDescription.dispose();
-    if (Platform.isAndroid) SystemChrome.setPreferredOrientations(const [DeviceOrientation.portraitUp]);
+    // Leaving this page never stops a running stream; it only lets go of the preview.
+    _clock?.cancel();
+    _hub.removeListener(_reloadSettings);
+    _hub.screenClosed();
+    SystemChrome.setPreferredOrientations(const [DeviceOrientation.portraitUp]);
     super.dispose();
   }
 
-  Future<void> _saveOverlayPrefs() async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setString('broadcast_overlay_preset', _overlayPreset);
-    await prefs.setString('broadcast_overlay_mode', _overlayMode);
-    await prefs.setString('broadcast_overlay_position', _overlayPosition);
-    await prefs.setDouble('broadcast_overlay_opacity', _overlayOpacity);
-    await prefs.setBool('broadcast_overlay_batters', _showBatters);
-    await prefs.setBool('broadcast_overlay_bowler', _showBowler);
-    await prefs.setBool('broadcast_overlay_over', _showOver);
-  }
-
-  Future<void> _start({String? serverUrl, String? streamKey, bool rememberDestination = true}) async {
-    if (!Platform.isAndroid) return;
-    final destinationServer = (serverUrl ?? _server.text).trim();
-    final destinationKey = (streamKey ?? _key.text).trim();
-    if (!_permissionsReady) { setState(() => _error = 'Grant camera and microphone permissions in Android settings to broadcast.'); return; }
-    if (destinationServer.isEmpty || destinationKey.isEmpty) {
-      setState(() => _error = 'Enter the RTMP server address and stream key.');
-      return;
-    }
-    setState(() { _busy = true; _error = null; });
+  Future<void> _reloadSettings() async {
+    if (!_android) return;
     try {
-      final prefs = await SharedPreferences.getInstance();
-      if (rememberDestination) {
-        await prefs.setString('broadcast_server', destinationServer);
-        await prefs.setString('broadcast_quality', _quality);
-        await _secure.write(key: 'broadcast_stream_key', value: destinationKey);
-      }
-      await BroadcastService.start(serverUrl: destinationServer, streamKey: destinationKey, quality: _quality);
-      if (mounted) setState(() => _status = 'Connecting…');
-    } on PlatformException catch (e) {
-      if (mounted) setState(() => _error = e.message ?? 'Could not start the stream.');
-      rethrow;
-    } catch (e) {
-      if (mounted) setState(() => _error = 'Could not start the stream: $e');
-      rethrow;
-    } finally {
-      if (mounted) setState(() => _busy = false);
-    }
+      final settings = await BroadcastService.getSettings();
+      if (mounted) setState(() => _settings = settings);
+    } catch (_) {}
   }
 
-  Future<void> _stop() async {
-    Object? stopError;
-    try { await BroadcastService.stop(); } catch (e) { stopError = e; }
-    final live = _fbLiveSession;
-    if (live != null) {
-      try {
-        await FacebookLiveService.instance.endLive(live);
-        _fbLiveSession = null;
-      } catch (e) { stopError ??= e; }
-    }
-    if (mounted) {
-      setState(() {
-        _status = stopError == null ? 'Stopped' : 'Stopped locally · Facebook may still be processing the end request';
-        if (stopError != null) _error = 'Could not fully finish the broadcast: $stopError';
-      });
-    }
+  Future<void> _askPermissions() async {
+    if (!_android) return;
+    final result = await [Permission.camera, Permission.microphone].request();
+    if (!mounted) return;
+    setState(() => _granted = result.values.every((p) => p.isGranted));
+    if (_granted) await BroadcastService.startPreview();
   }
-
-  Future<void> _connectFacebook() async {
-    setState(() { _fbBusy = true; _error = null; });
-    try {
-      final name = await FacebookLiveService.instance.connect();
-      final destinations = await FacebookLiveService.instance.destinations();
-      if (!mounted) return;
-      setState(() {
-        _fbAccount = name;
-        _fbDestinations = destinations;
-        _fbDestination = destinations.first;
-      });
-    } catch (e) {
-      if (mounted) setState(() => _error = e.toString().replaceFirst('Exception: ', ''));
-    } finally {
-      if (mounted) setState(() => _fbBusy = false);
-    }
-  }
-
-  Future<void> _refreshFacebookDestinations() async {
-    setState(() { _fbBusy = true; _error = null; });
-    try {
-      final destinations = await FacebookLiveService.instance.destinations();
-      if (mounted) setState(() { _fbDestinations = destinations; _fbDestination = destinations.first; });
-    } catch (e) {
-      if (mounted) setState(() => _error = e.toString().replaceFirst('Exception: ', ''));
-    } finally { if (mounted) setState(() => _fbBusy = false); }
-  }
-
-  Future<void> _disconnectFacebook() async {
-    await FacebookLiveService.instance.disconnect();
-    if (mounted) setState(() { _fbAccount = null; _fbDestinations = const []; _fbDestination = null; });
-  }
-
-  Future<void> _startFacebookLive() async {
-    if (!Platform.isAndroid || !_permissionsReady) {
-      setState(() => _error = 'Grant camera and microphone permissions before starting Facebook Live.');
-      return;
-    }
-    final destination = _fbDestination;
-    if (destination == null) { setState(() => _error = 'Choose a Facebook destination first.'); return; }
-    setState(() { _fbBusy = true; _error = null; });
-    FacebookLiveSession? live;
-    try {
-      live = await FacebookLiveService.instance.createLive(
-        destination: destination,
-        title: _fbTitle.text,
-        description: _fbDescription.text,
-        privacy: _fbPrivacy,
-      );
-      _fbLiveSession = live;
-      await _start(serverUrl: live.serverUrl, streamKey: live.streamKey, rememberDestination: false);
-      if (mounted) setState(() => _status = 'Connecting to Facebook…');
-    } catch (e) {
-      if (live != null) {
-        _fbLiveSession = null;
-        try { await FacebookLiveService.instance.endLive(live); } catch (_) {}
-      }
-      if (mounted) setState(() => _error ??= e.toString().replaceFirst('Exception: ', ''));
-    } finally {
-      if (mounted) setState(() => _fbBusy = false);
-    }
-  }
-
-  Future<void> _syncOverlay(MatchSession? session, {bool force = false}) async {
-    if (!Platform.isAndroid || session == null || (!force && identical(session, _lastOverlaySession))) return;
-    _lastOverlaySession = session;
-    try {
-      final record = session.currentInnings;
-      final state = record.state;
-      final recorder = ui.PictureRecorder();
-      final canvas = Canvas(recorder, const Rect.fromLTWH(0, 0, 1280, 150));
-      final isWorld = _overlayPreset == 'World Cup';
-      final isGreen = _overlayPreset == 'Stadium';
-      final base = isWorld ? const Color(0xFF211B0C) : (isGreen ? const Color(0xFF09251B) : const Color(0xFF0A2D63));
-      final accent = isWorld ? const Color(0xFFE3B64B) : (isGreen ? const Color(0xFF38B879) : const Color(0xFF2386D1));
-      final text = Colors.white;
-      final alpha = (_overlayOpacity * 255).round().clamp(0, 255).toInt();
-      canvas.drawRect(const Rect.fromLTWH(0, 0, 1280, 150), Paint()..color = base.withAlpha(alpha));
-      canvas.drawRect(const Rect.fromLTWH(0, 0, 10, 150), Paint()..color = accent);
-      void draw(String value, double x, double top, double size, Color color, {bool bold = false, double maxWidth = 580}) {
-        if (value.isEmpty) return;
-        final painter = TextPainter(
-          text: TextSpan(text: value, style: TextStyle(fontFamily: 'sans-serif', fontSize: size, color: color, fontWeight: bold ? FontWeight.bold : FontWeight.normal)),
-          textDirection: TextDirection.ltr,
-          maxLines: 1,
-          ellipsis: '…',
-        )..layout(maxWidth: maxWidth);
-        painter.paint(canvas, Offset(x, top));
-      }
-      const topLine = 18.0;
-      if (_overlayMode == 'Match summary') {
-        draw('MATCH SUMMARY', 38, 18, 22, accent, bold: true, maxWidth: 420);
-        for (var i = 0; i < session.innings.length; i++) {
-          final innings = session.innings[i];
-          final teamName = innings.setup.battingTeam.name;
-          draw(teamName.toUpperCase(), 38, 54.0 + i * 42, 20, text, bold: true, maxWidth: 390);
-          draw('${innings.state.totalRuns}/${innings.state.wickets}', 470, 48.0 + i * 42, 34, text, bold: true, maxWidth: 180);
-          draw('${innings.state.oversText} OV', 690, 59.0 + i * 42, 18, accent, bold: true, maxWidth: 130);
-        }
-        draw(session.resultText() ?? (session.target == null ? 'INNINGS IN PROGRESS' : 'TARGET ${session.target}'), 890, 64, 22, const Color(0xFFFFD36A), bold: true, maxWidth: 340);
-      } else if (_overlayMode == 'Scorecard') {
-        draw('SCORECARD · ${record.setup.battingTeam.name.toUpperCase()}', 38, 15, 21, accent, bold: true, maxWidth: 1050);
-        final batters = state.batterStats.entries.toList();
-        for (var i = 0; i < batters.length && i < 4; i++) {
-          final player = record.setup.battingTeam.playerById(batters[i].key);
-          final stats = batters[i].value;
-          final x = 38.0 + (i % 2) * 620;
-          final y = 54.0 + (i ~/ 2) * 43;
-          draw('${player?.name ?? 'Batter'}  ${stats.runs} (${stats.ballsFaced})', x, y, 22, text, bold: i == 0, maxWidth: 570);
-        }
-        final currentBowlerId = state.bowlerId;
-        final bowler = currentBowlerId == null ? null : record.setup.bowlingTeam.playerById(currentBowlerId);
-        final figures = currentBowlerId == null ? null : state.bowlerStats[currentBowlerId];
-        if (bowler != null && figures != null) draw('BOWLING  ${bowler.name}  ${figures.wickets}-${figures.runsConceded}', 38, 119, 18, accent, bold: true, maxWidth: 900);
-      } else {
-        draw(record.setup.battingTeam.name.toUpperCase(), 38, topLine, 24, accent, bold: true, maxWidth: 900);
-        draw('${state.totalRuns}/${state.wickets}', 38, 54, 52, text, bold: true, maxWidth: 280);
-        draw('${state.oversText} OVERS', 320, 73, 25, isWorld ? const Color(0xFFFFD36A) : const Color(0xFFF5C451), bold: true, maxWidth: 240);
-        final striker = record.setup.battingTeam.playerById(state.strikerId ?? -1)?.name ?? '';
-        final nonStriker = record.setup.battingTeam.playerById(state.nonStrikerId ?? -1)?.name ?? '';
-        if (_showBatters) draw([striker, nonStriker].where((s) => s.isNotEmpty).join('  •  '), 540, 58, 23, text, maxWidth: 500);
-        if (_showBowler) {
-          final bowler = record.setup.bowlingTeam.playerById(state.bowlerId ?? -1)?.name ?? '';
-          draw(bowler.isEmpty ? '' : 'BOWLER  $bowler', 540, 94, 18, const Color(0xFFD5E2DB), maxWidth: 500);
-        }
-        if (_showOver) draw('OVER  ${(state.legalBalls ~/ state.rules.ballsPerOver) + 1}', 38, 119, 18, accent, bold: true, maxWidth: 260);
-      }
-      draw('HOWZAT', 1080, 24, 22, accent, bold: true, maxWidth: 170);
-      final picture = recorder.endRecording();
-      final image = await picture.toImage(1280, 150);
-      final data = await image.toByteData(format: ui.ImageByteFormat.png);
-      image.dispose();
-      picture.dispose();
-      if (data != null) await BroadcastService.setOverlay(base64Encode(data.buffer.asUint8List()), _quality == '1080p' ? 1080 : (_quality == '480p' ? 480 : 720), _overlayPosition.toLowerCase());
-    } catch (_) {
-      // Overlay refresh must never interrupt scoring or the broadcast.
-    }
-  }
-
-  Widget _sectionTitle(String title, {Widget? trailing}) => Row(children: [Expanded(child: Text(title, style: Theme.of(context).textTheme.titleMedium)), if (trailing != null) trailing]);
 
   @override
   Widget build(BuildContext context) {
-    final session = context.watch<AppController>().session;
-    WidgetsBinding.instance.addPostFrameCallback((_) => _syncOverlay(session));
-    final cs = Theme.of(context).colorScheme;
-    return Scaffold(
-      appBar: AppBar(title: const Text('Live broadcast'), actions: [
-        IconButton(tooltip: 'Switch camera', onPressed: Platform.isAndroid ? () => BroadcastService.switchCamera() : null, icon: const Icon(Icons.cameraswitch_rounded)),
-      ]),
-      body: ListView(padding: const EdgeInsets.all(16), children: [
-        ClipRRect(borderRadius: BorderRadius.circular(18), child: AspectRatio(aspectRatio: 16 / 9, child: Platform.isAndroid && _permissionsReady
-          ? const AndroidView(viewType: 'howzat/broadcast_preview', creationParams: {}, creationParamsCodec: StandardMessageCodec())
-          : Container(color: Colors.black, alignment: Alignment.center, child: const Text('Live broadcast is currently supported on Android.', style: TextStyle(color: Colors.white))))),
-        const SizedBox(height: 12),
-        Row(children: [Icon(Icons.circle, size: 11, color: _status.startsWith('LIVE') ? Colors.red : cs.primary), const SizedBox(width: 8), Expanded(child: Text(_status, style: Theme.of(context).textTheme.titleSmall))]),
-        if (_error != null) Padding(padding: const EdgeInsets.only(top: 8), child: Text(_error!, style: TextStyle(color: cs.error))),
-        const SizedBox(height: 18),
-        Card(child: Padding(padding: const EdgeInsets.all(14), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          _sectionTitle('Facebook Live', trailing: _fbAccount == null ? null : TextButton(onPressed: _fbBusy || _fbLiveSession != null ? null : _disconnectFacebook, child: const Text('Disconnect'))),
-          const SizedBox(height: 6),
-          if (_fbAccount == null) ...[
-            const Text('Connect Facebook to choose your profile or a Page and create the Live post automatically.'),
-            const SizedBox(height: 10),
-            FilledButton.tonalIcon(onPressed: _fbBusy ? null : _connectFacebook, icon: const Icon(Icons.facebook), label: Text(_fbBusy ? 'Connecting…' : 'Connect Facebook')),
-          ] else ...[
-            Text('Connected as $_fbAccount', style: Theme.of(context).textTheme.bodySmall),
-            const SizedBox(height: 10),
-            if (_fbDestinations.isEmpty)
-              OutlinedButton.icon(onPressed: _fbBusy ? null : _refreshFacebookDestinations, icon: const Icon(Icons.refresh), label: const Text('Load profile and Pages'))
-            else
-              DropdownButtonFormField<FacebookLiveDestination>(
-                value: _fbDestination,
-                isExpanded: true,
-                decoration: const InputDecoration(labelText: 'Broadcast to'),
-                items: _fbDestinations.map((d) => DropdownMenuItem(value: d, child: Text(d.name, overflow: TextOverflow.ellipsis))).toList(),
-                onChanged: _fbBusy ? null : (d) => setState(() => _fbDestination = d),
-              ),
-            const SizedBox(height: 8),
-            TextField(controller: _fbTitle, maxLength: 254, decoration: const InputDecoration(labelText: 'Live title')),
-            TextField(controller: _fbDescription, maxLines: 2, decoration: const InputDecoration(labelText: 'Description')),
-            if (_fbDestination?.isPage != true) ...[
-              const SizedBox(height: 8),
-              DropdownButtonFormField<String>(value: _fbPrivacy, decoration: const InputDecoration(labelText: 'Profile audience'), items: const [
-                DropdownMenuItem(value: 'EVERYONE', child: Text('Public')),
-                DropdownMenuItem(value: 'ALL_FRIENDS', child: Text('Friends')),
-                DropdownMenuItem(value: 'SELF', child: Text('Only me')),
-              ], onChanged: (v) => setState(() => _fbPrivacy = v ?? 'EVERYONE')),
-            ],
-            const SizedBox(height: 10),
-            SizedBox(width: double.infinity, child: FilledButton.icon(onPressed: _fbBusy || _busy || _fbLiveSession != null || _fbDestination == null ? null : _startFacebookLive, icon: const Icon(Icons.facebook), label: Text(_fbBusy ? 'Preparing Facebook Live…' : 'Go live on Facebook'))),
-            TextButton.icon(onPressed: _fbBusy ? null : _refreshFacebookDestinations, icon: const Icon(Icons.refresh), label: const Text('Refresh Pages')),
-          ],
-          const SizedBox(height: 4),
-          Text('Facebook may require a 60-day-old account and 100 followers. Publishing permissions and Meta app review/tester access may also be required.', style: Theme.of(context).textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
-        ]))),
-        const SizedBox(height: 12),
-        _sectionTitle('Other streaming destinations'),
-        const SizedBox(height: 8),
-        TextField(controller: _server, keyboardType: TextInputType.url, decoration: const InputDecoration(labelText: 'RTMP / RTMPS server address', hintText: 'rtmps://…')),
-        const SizedBox(height: 10),
-        TextField(controller: _key, obscureText: !_showKey, decoration: InputDecoration(labelText: 'Stream key', suffixIcon: IconButton(onPressed: () => setState(() => _showKey = !_showKey), icon: Icon(_showKey ? Icons.visibility_off : Icons.visibility)))),
-        const SizedBox(height: 12),
-        DropdownButtonFormField<String>(value: _quality, decoration: const InputDecoration(labelText: 'Video quality'), items: const [
-          DropdownMenuItem(value: '480p', child: Text('480p · saves data')),
-          DropdownMenuItem(value: '720p', child: Text('720p · recommended')),
-          DropdownMenuItem(value: '1080p', child: Text('1080p · needs a strong phone')),
-        ], onChanged: _busy ? null : (v) async { if (v == null) return; setState(() => _quality = v); try { await BroadcastService.startPreview(v); await _syncOverlay(context.read<AppController>().session, force: true); } catch (_) {} }),
-        const SizedBox(height: 18),
-        Row(children: [
-          Expanded(child: FilledButton.icon(onPressed: _busy || _fbLiveSession != null ? null : _start, icon: const Icon(Icons.wifi_tethering_rounded), label: Text(_busy ? 'Please wait…' : 'Go live (RTMP)'))),
-          const SizedBox(width: 10),
-          OutlinedButton.icon(onPressed: _stop, icon: const Icon(Icons.stop_circle_outlined), label: const Text('Stop')),
+    final app = context.watch<AppController>();
+    final hub = context.watch<BroadcastHub>();
+    final session = app.session;
+    if (session == null) {
+      // Nothing to broadcast. Go back instead of showing an empty screen.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) Navigator.of(context).popUntil((r) => r.isFirst);
+      });
+      return const Scaffold(body: SizedBox.shrink());
+    }
+    final lineup = _choosingLineup && session.status == MatchStatus.inningsBreak;
+
+    return PopScope(
+      canPop: !lineup,
+      onPopInvoked: (didPop) {
+        if (!didPop) setState(() => _choosingLineup = false);
+      },
+      child: Scaffold(
+        resizeToAvoidBottomInset: false,
+        body: SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.all(10),
+            child: Stack(children: [
+              Positioned.fill(child: LayoutBuilder(builder: (context, box) => _layout(context, box, app, hub, session))),
+              // Choosing the second-innings lineup happens over this screen, so the stream is never interrupted.
+              if (lineup) Positioned.fill(child: BroadcastLineupPicker(onClose: () => setState(() => _choosingLineup = false))),
+            ]),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _layout(BuildContext context, BoxConstraints box, AppController app, BroadcastHub hub, MatchSession session) {
+    // While the other phone scores, the camera keeps its 16:9 size on the left and the rest is a control panel.
+    final otherScoring = app.otherPhoneScoring;
+    final panelWidth = math.min(math.max(box.maxWidth - box.maxHeight * (16 / 9) - 12, box.maxWidth * 0.38), box.maxWidth * 0.44);
+    final pictureWidth = math.max(math.min(box.maxHeight * (16 / 9), box.maxWidth - panelWidth - 12), 240.0);
+    final camera = _camera(context, hub);
+
+    return Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      if (otherScoring)
+        SizedBox(width: pictureWidth, child: AspectRatio(aspectRatio: 16 / 9, child: camera))
+      else
+        Expanded(child: SizedBox(height: box.maxHeight, child: camera)),
+      const SizedBox(width: 12),
+      if (otherScoring)
+        Expanded(child: SizedBox(height: box.maxHeight, child: _otherPhonePanel(context, app, hub, session)))
+      else
+        SizedBox(width: panelWidth, height: box.maxHeight, child: _scoringPanel(context, app, hub, session)),
+    ]);
+  }
+
+  // ---- Camera --------------------------------------------------------------------------------
+
+  Widget _camera(BuildContext context, BroadcastHub hub) {
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(16),
+      child: ColoredBox(
+        color: Colors.black,
+        child: Stack(children: [
+          Positioned.fill(
+            child: _granted
+                ? Center(child: AspectRatio(aspectRatio: 16 / 9, child: _Preview(key: _previewKey)))
+                : Center(
+                    child: Padding(
+                      padding: const EdgeInsets.all(20),
+                      child: Column(mainAxisSize: MainAxisSize.min, children: [
+                        Text(
+                          _android ? 'Camera and microphone are needed to go live.' : 'Live broadcast is supported on Android only.',
+                          style: context.tt.bodyMedium?.copyWith(color: Colors.white),
+                          textAlign: TextAlign.center,
+                        ),
+                        if (_android) ...[const SizedBox(height: 10), FilledButton(onPressed: _askPermissions, child: const Text('Allow'))],
+                      ]),
+                    ),
+                  ),
+          ),
+          Positioned(
+            left: 10,
+            top: 10,
+            child: Row(children: [_statusChip(context, hub), const SizedBox(width: 6), _presetPicker(context)]),
+          ),
         ]),
-        const SizedBox(height: 18),
-        Card(child: Padding(padding: const EdgeInsets.all(14), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Row(children: [Expanded(child: Text('Score overlay', style: Theme.of(context).textTheme.titleMedium)), IconButton(onPressed: () => setState(() => _overlayExpanded = !_overlayExpanded), icon: Icon(_overlayExpanded ? Icons.expand_less : Icons.tune))]),
-          Text('Choose a broadcast look and control which score details appear.', style: Theme.of(context).textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
-          if (_overlayExpanded) ...[
-            const SizedBox(height: 12),
-            DropdownButtonFormField<String>(value: _overlayPreset, decoration: const InputDecoration(labelText: 'Overlay style'), items: const [
-              DropdownMenuItem(value: 'Classic', child: Text('Classic · Blue')),
-              DropdownMenuItem(value: 'Stadium', child: Text('Stadium · Green')),
-              DropdownMenuItem(value: 'World Cup', child: Text('World Cup · Gold')),
-            ], onChanged: (v) async { if (v == null) return; setState(() => _overlayPreset = v); await _saveOverlayPrefs(); await _syncOverlay(session, force: true); }),
-            const SizedBox(height: 10),
-            DropdownButtonFormField<String>(value: _overlayMode, decoration: const InputDecoration(labelText: 'Overlay content'), items: const [
-              DropdownMenuItem(value: 'Live score', child: Text('Live score bar')),
-              DropdownMenuItem(value: 'Scorecard', child: Text('Compact scorecard')),
-              DropdownMenuItem(value: 'Match summary', child: Text('Match summary')),
-            ], onChanged: (v) async { if (v == null) return; setState(() => _overlayMode = v); await _saveOverlayPrefs(); await _syncOverlay(session, force: true); }),
-            const SizedBox(height: 10),
-            SegmentedButton<String>(segments: const [ButtonSegment(value: 'Top', label: Text('Top')), ButtonSegment(value: 'Bottom', label: Text('Bottom'))], selected: {_overlayPosition}, onSelectionChanged: (v) async { setState(() => _overlayPosition = v.first); await _saveOverlayPrefs(); await _syncOverlay(session, force: true); }),
-            const SizedBox(height: 10),
-            Row(children: [const Text('Overlay opacity'), Expanded(child: Slider(value: _overlayOpacity, min: .35, max: 1, onChanged: (v) => setState(() => _overlayOpacity = v), onChangeEnd: (_) async { await _saveOverlayPrefs(); await _syncOverlay(session, force: true); }))]),
-            SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('Show batters'), value: _showBatters, onChanged: (v) async { setState(() => _showBatters = v); await _saveOverlayPrefs(); await _syncOverlay(session, force: true); }),
-            SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('Show bowler'), value: _showBowler, onChanged: (v) async { setState(() => _showBowler = v); await _saveOverlayPrefs(); await _syncOverlay(session, force: true); }),
-            SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('Show this over'), value: _showOver, onChanged: (v) async { setState(() => _showOver = v); await _saveOverlayPrefs(); await _syncOverlay(session, force: true); }),
-          ] else
-            Text('$_overlayPreset · $_overlayPosition · ${(_overlayOpacity * 100).round()}% opacity', style: Theme.of(context).textTheme.bodySmall),
-        ]))),
-        const SizedBox(height: 12),
-        Text('Your stream key is stored in encrypted device storage. Use RTMPS wherever the destination supports it. Facebook Live keys are created automatically and are not displayed in the form.', style: Theme.of(context).textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
+      ),
+    );
+  }
+
+  Widget _chip(BuildContext context, String text, Color background) => Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+        decoration: BoxDecoration(color: background, borderRadius: BorderRadius.circular(99)),
+        child: Text(text, style: context.tt.labelMedium?.copyWith(color: Colors.white, fontWeight: FontWeight.bold)),
+      );
+
+  Widget _statusChip(BuildContext context, BroadcastHub hub) {
+    final s = hub.status;
+    final label = s.reconnecting
+        ? 'RECONNECTING'
+        : switch (s.state) {
+            'live' => 'LIVE',
+            'preparing' || 'connecting' => 'CONNECTING',
+            'stopping' => 'STOPPING',
+            'failed' => 'OFFLINE',
+            _ => 'PREVIEW',
+          };
+    final color = s.reconnecting
+        ? const Color(0xFFD97706)
+        : (s.state == 'live' ? liveRed : (s.isFailed ? const Color(0xFF7F1D1D) : const Color(0xCC000000)));
+    final since = s.liveSince;
+    final showTime = s.state == 'live' && since != null && !s.reconnecting;
+    return _chip(context, showTime ? '● $label  ${_elapsed(DateTime.now().millisecondsSinceEpoch - since!)}' : label, color);
+  }
+
+  String _elapsed(int millis) {
+    final total = math.max(0, millis ~/ 1000);
+    final h = total ~/ 3600, m = (total % 3600) ~/ 60, s = total % 60;
+    String two(int n) => n.toString().padLeft(2, '0');
+    return h > 0 ? '$h:${two(m)}:${two(s)}' : '${two(m)}:${two(s)}';
+  }
+
+  /// Lists Default, any saved Preset 1-3 and the built-in looks. Picking one applies it at once.
+  Widget _presetPicker(BuildContext context) {
+    final shown = _settings.isAvailable(_settings.activePresetSlot) ? _settings.activePresetSlot : 0;
+    final saved = _settings.savedSlots;
+    return PopupMenuButton<int>(
+      tooltip: 'Scoreboard preset',
+      padding: EdgeInsets.zero,
+      onSelected: (slot) async {
+        final settings = await BroadcastService.loadPreset(slot);
+        if (mounted) setState(() => _settings = settings);
+      },
+      itemBuilder: (_) => [
+        for (final slot in [0, ...saved, ...GraphicsSettings.builtInNames.keys])
+          PopupMenuItem(value: slot, child: Text('${slot == shown ? '✓ ' : ''}${GraphicsSettings.presetName(slot)}')),
+        if (saved.isEmpty) const PopupMenuItem<int>(enabled: false, child: Text('No saved presets yet')),
+      ],
+      child: _chip(context, '${GraphicsSettings.presetName(shown)} ▾', const Color(0xCC000000)),
+    );
+  }
+
+  // ---- Right-hand panels ---------------------------------------------------------------------
+
+  Widget _topBar(BuildContext context, BroadcastHub hub, MatchSession session) {
+    final setup = session.currentInnings.setup;
+    return Row(children: [
+      IconButton(tooltip: 'Back', visualDensity: VisualDensity.compact, onPressed: () => Navigator.maybePop(context), icon: const Icon(Icons.arrow_back_rounded)),
+      Expanded(
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text('Live broadcast', style: context.tt.titleMedium, maxLines: 1, overflow: TextOverflow.ellipsis),
+          Text('${setup.battingTeam.name} vs ${setup.bowlingTeam.name}', style: context.tt.bodySmall, maxLines: 1, overflow: TextOverflow.ellipsis),
+        ]),
+      ),
+      if (!hub.isActive && _android) OutlinedButton(onPressed: BroadcastService.switchCamera, child: const Text('Flip')),
+    ]);
+  }
+
+  Widget _secondAndLiveRow(BuildContext context, BroadcastHub hub, MatchSession session) {
+    return Row(children: [
+      SizedBox(
+        width: 112,
+        height: 40,
+        child: OutlinedButton(
+          style: OutlinedButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 6), shape: _shape),
+          onPressed: _secondScorerDialog,
+          child: const Text('2nd scorer', maxLines: 1, softWrap: false, overflow: TextOverflow.ellipsis),
+        ),
+      ),
+      const SizedBox(width: 6),
+      Expanded(child: SizedBox(height: 40, child: _liveButton(context, hub, session))),
+    ]);
+  }
+
+  static final _shape = RoundedRectangleBorder(borderRadius: BorderRadius.circular(12));
+
+  Widget _liveButton(BuildContext context, BroadcastHub hub, MatchSession session) {
+    final s = hub.status;
+    switch (s.state) {
+      case 'preparing' || 'connecting':
+        return OutlinedButton(
+          style: OutlinedButton.styleFrom(shape: _shape),
+          onPressed: BroadcastService.stop,
+          child: Text(s.reconnecting ? 'Reconnecting… Cancel' : 'Connecting… Cancel'),
+        );
+      case 'live':
+        return FilledButton(
+          style: FilledButton.styleFrom(backgroundColor: context.cs.surfaceContainerHighest, foregroundColor: liveRed, shape: _shape),
+          onPressed: _confirmStop,
+          child: const Text('Stop broadcast', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
+        );
+      case 'stopping':
+        return OutlinedButton(style: OutlinedButton.styleFrom(shape: _shape), onPressed: null, child: const Text('Stopping…'));
+      default:
+        return FilledButton(
+          style: FilledButton.styleFrom(backgroundColor: liveRed, foregroundColor: Colors.white, shape: _shape),
+          onPressed: !_android
+              ? null
+              : () {
+                  if (!_granted) {
+                    _askPermissions();
+                    return;
+                  }
+                  final setup = session.setup;
+                  showDialog<void>(
+                    context: context,
+                    barrierDismissible: false,
+                    builder: (_) => GoLiveDialog(defaultTitle: '${setup.teamA.name} vs ${setup.teamB.name} - Live Cricket'),
+                  );
+                },
+          child: Text(s.isFailed ? 'Try again' : 'Go live', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
+        );
+    }
+  }
+
+  /// Short notices: a tall error banner would squeeze the scoring pad.
+  List<Widget> _notices(BuildContext context, BroadcastHub hub) {
+    final s = hub.status;
+    Widget notice(String text, Color color, String action, VoidCallback onAction) => Container(
+          margin: const EdgeInsets.only(top: 4),
+          decoration: BoxDecoration(color: color.withOpacity(0.10), borderRadius: BorderRadius.circular(12), border: Border.all(color: color.withOpacity(0.28))),
+          child: Row(children: [
+            Expanded(
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                child: Text(text, maxLines: 2, overflow: TextOverflow.ellipsis, style: context.tt.bodySmall?.copyWith(color: color)),
+              ),
+            ),
+            SizedBox(height: 32, child: TextButton(onPressed: onAction, child: Text(action))),
+          ]),
+        );
+    return [
+      if (s.isFailed)
+        notice('${s.error ?? 'The broadcast failed.'}${s.detail == null ? '' : ' — ${s.detail}'}', context.cs.error, 'Dismiss', BroadcastService.dismissError),
+      if (s.notice != null) notice(s.notice!, context.cs.primary, 'OK', BroadcastService.clearNotice),
+    ];
+  }
+
+  /// Live / Batting / Bowling / Summary: which graphic is drawn over the camera picture.
+  Widget _overlayModeRow(BuildContext context, BroadcastHub hub) {
+    const modes = [('LIVE_SCORE', 'Live'), ('BATTING_SCORECARD', 'Batting'), ('BOWLING_SCORECARD', 'Bowling'), ('INNINGS_SUMMARY', 'Summary')];
+    const padding = EdgeInsets.symmetric(horizontal: 2);
+    return Row(children: [
+      for (final (i, (mode, label)) in modes.indexed) ...[
+        if (i > 0) const SizedBox(width: 4),
+        Expanded(
+          child: SizedBox(
+            height: 34,
+            child: hub.status.overlayMode == mode
+                ? FilledButton(style: FilledButton.styleFrom(padding: padding), onPressed: () {}, child: Text(label, maxLines: 1, softWrap: false))
+                : OutlinedButton(
+                    style: OutlinedButton.styleFrom(padding: padding),
+                    onPressed: _android ? () => BroadcastService.setOverlayMode(mode) : null,
+                    child: Text(label, maxLines: 1, softWrap: false),
+                  ),
+          ),
+        ),
+      ],
+    ]);
+  }
+
+  Widget _scoringPanel(BuildContext context, AppController app, BroadcastHub hub, MatchSession session) {
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      _topBar(context, hub, session),
+      const SizedBox(height: 4),
+      _secondAndLiveRow(context, hub, session),
+      ..._notices(context, hub),
+      const SizedBox(height: 4),
+      _overlayModeRow(context, hub),
+      const SizedBox(height: 4),
+      Expanded(
+        child: switch (session.status) {
+          MatchStatus.firstInnings || MatchStatus.secondInnings => const BroadcastScoringPad(),
+          MatchStatus.inningsBreak => _inningsBreak(context, app, session),
+          MatchStatus.complete => _complete(context, app, session),
+        },
+      ),
+    ]);
+  }
+
+  Widget _inningsBreak(BuildContext context, AppController app, MatchSession session) {
+    final state = session.currentState;
+    return ListView(children: [
+      Text('Innings break', style: context.tt.titleLarge),
+      const SizedBox(height: 8),
+      Text(
+        '${session.currentInnings.setup.battingTeam.name} finished on ${state.totalRuns}/${state.wickets}. '
+        '${session.setup.secondBattingTeam.name} need ${state.totalRuns + 1} to win.',
+        style: context.tt.bodyMedium?.copyWith(color: context.cs.onSurfaceVariant),
+      ),
+      const SizedBox(height: 8),
+      Text('The broadcast keeps running while you set up the second innings.', style: context.tt.bodySmall),
+      const SizedBox(height: 8),
+      Row(children: [
+        Expanded(child: OutlinedButton(onPressed: app.undo, child: const Text('Undo', maxLines: 1))),
+        const SizedBox(width: 8),
+        Expanded(flex: 2, child: FilledButton(onPressed: () => setState(() => _choosingLineup = true), child: const Text('Start second innings', maxLines: 1))),
       ]),
+    ]);
+  }
+
+  Widget _complete(BuildContext context, AppController app, MatchSession session) {
+    return ListView(children: [
+      Text(session.resultText() ?? 'Match complete', style: context.tt.titleLarge),
+      const SizedBox(height: 8),
+      Row(children: [
+        Expanded(child: OutlinedButton(onPressed: app.undo, child: const Text('Undo last ball', maxLines: 1))),
+        const SizedBox(width: 8),
+        Expanded(
+          child: FilledButton(
+            onPressed: () {
+              BroadcastService.stop();
+              app.closeMatch();
+            },
+            child: const Text('Finish', maxLines: 1),
+          ),
+        ),
+      ]),
+    ]);
+  }
+
+  Widget _otherPhonePanel(BuildContext context, AppController app, BroadcastHub hub, MatchSession session) {
+    final setup = session.currentInnings.setup;
+    final state = session.currentState;
+    return ListView(children: [
+      _topBar(context, hub, session),
+      const SizedBox(height: 6),
+      _secondAndLiveRow(context, hub, session),
+      ..._notices(context, hub),
+      const SizedBox(height: 6),
+      AppCard(
+        radius: 12,
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        color: context.cs.surfaceContainerHighest,
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text('SCORING ON THE OTHER PHONE', style: context.tt.labelSmall?.copyWith(color: context.cs.primary)),
+          if (app.secondScorerName != null) Text('@${app.secondScorerName}', style: context.tt.titleSmall),
+          Text('${setup.battingTeam.name}  ${state.totalRuns}/${state.wickets}  (${state.oversText} ov)', style: context.tt.bodyMedium),
+        ]),
+      ),
+      const SizedBox(height: 6),
+      _overlayModeRow(context, hub),
+      const SizedBox(height: 6),
+      SizedBox(height: 44, child: FilledButton(onPressed: app.takeBackScoring, child: const Text('Take over scoring', maxLines: 1))),
+    ]);
+  }
+
+  // ---- Dialogs -------------------------------------------------------------------------------
+
+  Future<void> _confirmStop() async {
+    final stop = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: const Text('Stop the broadcast?'),
+        content: const Text('Viewers will see the stream end. You can go live again afterwards.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Keep going')),
+          TextButton(onPressed: () => Navigator.pop(c, true), child: const Text('Stop')),
+        ],
+      ),
+    );
+    if (stop == true) await BroadcastService.stop();
+  }
+
+  Future<void> _secondScorerDialog() async {
+    final typed = TextEditingController();
+    await showDialog<void>(
+      context: context,
+      builder: (c) => Consumer<AppController>(
+        builder: (c, app, _) {
+          final current = app.secondScorerName;
+          return AlertDialog(
+            scrollable: true,
+            title: const Text('Second scorer'),
+            content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+              if (current != null) ...[
+                Text('Scorer: @$current', style: c.tt.titleSmall),
+                const SizedBox(height: 8),
+                Text("They see this match under \"You're the scorer\" on their Home screen. While they score, this phone shows the camera full screen.", style: c.tt.bodySmall),
+              ] else ...[
+                Text('Type the username of the person who will score from their own phone. They can find it on their Account page. Public sharing must be on.', style: c.tt.bodySmall),
+                const SizedBox(height: 8),
+                TextField(controller: typed, autocorrect: false, decoration: const InputDecoration(labelText: "Scorer's username")),
+              ],
+              if (app.secondScorerMessage != null) Padding(padding: const EdgeInsets.only(top: 8), child: Text(app.secondScorerMessage!, style: c.tt.bodySmall?.copyWith(color: c.cs.error))),
+            ]),
+            actions: [
+              TextButton(onPressed: () => Navigator.pop(c), child: const Text('Close')),
+              current == null
+                  ? TextButton(onPressed: () => app.addSecondScorer(typed.text), child: const Text('Add scorer'))
+                  : TextButton(onPressed: app.removeSecondScorer, child: Text('Remove scorer', style: TextStyle(color: c.cs.error))),
+            ],
+          );
+        },
+      ),
+    );
+    if (mounted) context.read<AppController>().secondScorerMessage = null;
+  }
+}
+
+/// The camera picture. Hybrid composition, because RootEncoder draws on an Android SurfaceView.
+class _Preview extends StatelessWidget {
+  const _Preview({super.key});
+  static const _type = 'howzat/broadcast_preview';
+
+  @override
+  Widget build(BuildContext context) {
+    return PlatformViewLink(
+      viewType: _type,
+      surfaceFactory: (context, controller) => AndroidViewSurface(
+        controller: controller as AndroidViewController,
+        gestureRecognizers: const <Factory<OneSequenceGestureRecognizer>>{},
+        hitTestBehavior: PlatformViewHitTestBehavior.opaque,
+      ),
+      onCreatePlatformView: (params) {
+        final controller = PlatformViewsService.initExpensiveAndroidView(
+          id: params.id,
+          viewType: _type,
+          layoutDirection: TextDirection.ltr,
+          creationParamsCodec: const StandardMessageCodec(),
+          onFocus: () => params.onFocusChanged(true),
+        );
+        controller
+          ..addOnPlatformViewCreatedListener(params.onPlatformViewCreated)
+          ..create();
+        return controller;
+      },
     );
   }
 }

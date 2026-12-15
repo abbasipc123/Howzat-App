@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'app.dart';
+import 'broadcast/broadcast_hub.dart';
 import 'core/theme/app_theme.dart';
 import 'firebase_options.dart';
 import 'state/app_controller.dart';
@@ -30,6 +31,7 @@ class _HowzatBootstrap extends StatefulWidget {
 class _HowzatBootstrapState extends State<_HowzatBootstrap> {
   ThemeController? _theme;
   AppController? _controller;
+  BroadcastHub? _hub;
   Object? _error;
 
   @override
@@ -58,6 +60,7 @@ class _HowzatBootstrapState extends State<_HowzatBootstrap> {
       setState(() {
         _theme = theme;
         _controller = controller;
+        _hub = BroadcastHub(controller);
       });
     } catch (e) {
       if (!mounted) return;
@@ -69,11 +72,13 @@ class _HowzatBootstrapState extends State<_HowzatBootstrap> {
   Widget build(BuildContext context) {
     final theme = _theme;
     final controller = _controller;
-    if (theme != null && controller != null) {
+    final hub = _hub;
+    if (theme != null && controller != null && hub != null) {
       return MultiProvider(
         providers: [
           ChangeNotifierProvider.value(value: theme),
           ChangeNotifierProvider.value(value: controller),
+          ChangeNotifierProvider.value(value: hub),
         ],
         child: const HowzatApp(),
       );

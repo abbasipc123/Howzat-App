@@ -583,6 +583,8 @@ class AppController extends ChangeNotifier {
     _timer?.cancel();
     otherPhoneScoring = false;
     secondScorerName = null;
+    pendingBroadcastCommand = null;
+    _lastBroadcastCommandId = null;
     if (id == null || uid == null || !publicDir.sharingEnabled || !publicDir.available) return;
     final asScorer = scoringAsSecondPhone && id == secondPhoneMatchId;
     final docId = asScorer ? id : publicDocId(uid, id);
@@ -616,6 +618,11 @@ class AppController extends ChangeNotifier {
         }
       } else {
         secondScorerName = doc.scorerName.isEmpty ? null : doc.scorerName;
+        final commandId = doc.broadcastCommand['id'];
+        if (commandId is String && commandId.isNotEmpty && commandId != _lastBroadcastCommandId) {
+          _lastBroadcastCommandId = commandId;
+          pendingBroadcastCommand = doc.broadcastCommand;
+        }
         final other = doc.scorerId.isNotEmpty && doc.scorerId != deviceId && now - doc.publishedAt < _freshMs;
         if (other) {
           _lastRemoteAt = doc.publishedAt;
@@ -627,6 +634,26 @@ class AppController extends ChangeNotifier {
       }
       notifyListeners();
     }, onError: (_) {});
+  }
+
+  /// Camera phone: a graphics command waiting to be applied to the broadcast.
+  Map<String, dynamic>? pendingBroadcastCommand;
+  String? _lastBroadcastCommandId;
+
+  void consumeRemoteBroadcastCommand(String id) {
+    if (pendingBroadcastCommand?['id'] == id) pendingBroadcastCommand = null;
+  }
+
+  /// Second scorer: send a graphics-only command to the camera phone.
+  void sendRemoteBroadcastCommand(String type, [Map<String, Object?> payload = const {}]) {
+    final docId = secondPhoneMatchId;
+    if (!scoringAsSecondPhone || docId == null) return;
+    publicDir.sendBroadcastCommand(docId, {
+      'id': _uuid(),
+      'type': type,
+      'payload': payload,
+      'sentAt': DateTime.now().millisecondsSinceEpoch,
+    });
   }
 
   void _applyRemote(PublicMatch doc, String id) {
