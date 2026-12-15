@@ -6,6 +6,7 @@ import '../broadcast/broadcast_hub.dart';
 import '../broadcast/broadcast_service.dart';
 import '../broadcast/facebook_live_service.dart';
 import '../core/theme/app_theme.dart';
+import 'broadcast_styles.dart';
 
 /// Server, stream key and quality, then Go live. Facebook can instead connect the account once and
 /// pick a profile or Page, so no key is typed. "Use a stream key instead" stays as a fallback.
@@ -196,16 +197,11 @@ class _GoLiveDialogState extends State<GoLiveDialog> {
     }
   }
 
-  Widget _option(String text, bool selected, VoidCallback onTap) {
-    final shape = RoundedRectangleBorder(borderRadius: BorderRadius.circular(12));
-    return selected
-        ? FilledButton(style: FilledButton.styleFrom(shape: shape, minimumSize: const Size(0, 44)), onPressed: onTap, child: Text(text, textAlign: TextAlign.center))
-        : OutlinedButton(
-            style: OutlinedButton.styleFrom(shape: shape, minimumSize: const Size(0, 44), foregroundColor: context.cs.onSurface),
-            onPressed: onTap,
-            child: Text(text, textAlign: TextAlign.center),
-          );
-  }
+  Widget _option(String text, bool selected, VoidCallback onTap) => FilledButton(
+        style: (selected ? hzAccent(context, radius: 14) : hzNeutral(context, radius: 14)).copyWith(minimumSize: const WidgetStatePropertyAll(Size(0, 44))),
+        onPressed: onTap,
+        child: Text(text, textAlign: TextAlign.center),
+      );
 
   Widget _wide(Widget child) => SizedBox(width: double.infinity, child: child);
 
@@ -214,7 +210,7 @@ class _GoLiveDialogState extends State<GoLiveDialog> {
     return [
       if (_fbName == null) ...[
         Text('Connect your Facebook account once. After that you can go live with one tap, with no stream key to copy.', style: context.tt.bodySmall),
-        _wide(FilledButton(onPressed: _busy ? null : _connect, child: const Text('Connect Facebook'))),
+        _wide(FilledButton(style: hzAccent(context), onPressed: _busy ? null : _connect, child: const Text('Connect Facebook'))),
       ] else ...[
         Row(children: [
           Expanded(child: Text('Connected as $_fbName', style: context.tt.bodySmall)),
@@ -223,7 +219,7 @@ class _GoLiveDialogState extends State<GoLiveDialog> {
         if (choices == null)
           Text('Loading your profile and Pages…', style: context.tt.bodySmall)
         else if (choices.isEmpty)
-          _wide(OutlinedButton(onPressed: _busy ? null : _connect, child: const Text('Connect again')))
+          _wide(OutlinedButton(style: hzOutline(context), onPressed: _busy ? null : _connect, child: const Text('Connect again')))
         else ...[
           Text('Show the match on', style: context.tt.labelLarge),
           for (final d in choices) _wide(_option(d.name, _selectedId == d.id, () => setState(() => _selectedId = d.id))),
@@ -314,9 +310,9 @@ class _GoLiveDialogState extends State<GoLiveDialog> {
               TextButton(onPressed: _busy ? null : () => Navigator.pop(context), child: const Text('Cancel')),
               const SizedBox(width: 8),
               FilledButton(
-                style: FilledButton.styleFrom(backgroundColor: const Color(0xFFDC2626), foregroundColor: Colors.white),
+                style: hzDanger(context),
                 onPressed: canGo ? _go : null,
-                child: Text(_busy ? 'Starting…' : 'Go live'),
+                child: Text(_busy ? 'Starting…' : 'Go live', style: const TextStyle(fontWeight: FontWeight.w800)),
               ),
             ]),
           ]),

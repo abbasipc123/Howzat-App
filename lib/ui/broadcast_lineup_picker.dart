@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../core/theme/app_theme.dart';
 import '../core/ui/widgets.dart';
+import 'broadcast_styles.dart';
 import '../domain/models.dart';
 import '../state/app_controller.dart';
 
@@ -103,7 +104,7 @@ class _BroadcastLineupPickerState extends State<BroadcastLineupPicker> {
                         Text('${batting.name} batting · ${bowling.name} bowling', style: context.tt.bodySmall, maxLines: 2, overflow: TextOverflow.ellipsis),
                       ]),
                     ),
-                    OutlinedButton(onPressed: widget.onClose, child: const Text('Back', maxLines: 1)),
+                    OutlinedButton(style: hzOutline(context), onPressed: widget.onClose, child: const Text('Back', maxLines: 1)),
                   ]),
                   const SizedBox(height: 6),
                   slot(0, '1 · STRIKER', _name(batting, _striker)),
@@ -114,7 +115,9 @@ class _BroadcastLineupPickerState extends State<BroadcastLineupPicker> {
               ),
               SizedBox(
                 height: 48,
-                child: FilledButton(
+                child: PrimaryButton(
+                  label: 'Start innings',
+                  height: 48,
                   onPressed: !ready
                       ? null
                       : () {
@@ -125,7 +128,6 @@ class _BroadcastLineupPickerState extends State<BroadcastLineupPicker> {
                             widget.onClose();
                           }
                         },
-                  child: const Text('Start innings'),
                 ),
               ),
             ]),
@@ -159,7 +161,7 @@ class _BroadcastLineupPickerState extends State<BroadcastLineupPicker> {
                     const SizedBox(height: 6),
                     // The bowling team has already batted, so it can't change now.
                     if (_slot != 2)
-                      Align(alignment: Alignment.centerLeft, child: OutlinedButton(onPressed: () => _add(team), child: const Text('＋ Add player'))),
+                      Align(alignment: Alignment.centerLeft, child: OutlinedButton(style: hzOutline(context), onPressed: () => _add(team), child: const Text('＋ Add player'))),
                     if (_slot == 2 && bowling.players.length < 2)
                       Text("${bowling.name} needs at least 2 players, because a bowler can't bowl two overs in a row.", style: context.tt.bodySmall?.copyWith(color: context.cs.error)),
                   ]),

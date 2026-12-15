@@ -3,12 +3,11 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../core/theme/app_theme.dart';
 import '../core/ui/widgets.dart';
+import 'broadcast_styles.dart';
 import '../domain/models.dart';
 import '../state/app_controller.dart';
 import 'scoring_screen.dart' show BallMode, buildDelivery;
 
-const _wicketRed = Color(0xFFDC2626);
-final _shape = RoundedRectangleBorder(borderRadius: BorderRadius.circular(12));
 
 /// The same run pad as the original broadcast screen, squeezed to fit beside the camera.
 class BroadcastScoringPad extends StatefulWidget {
@@ -71,7 +70,7 @@ class _BroadcastScoringPadState extends State<BroadcastScoringPad> {
         SizedBox(
           height: 44,
           child: Row(children: [
-            Expanded(child: OutlinedButton(style: OutlinedButton.styleFrom(shape: _shape), onPressed: () => _select(BallMode.normal), child: const Text('← Back'))),
+            Expanded(child: OutlinedButton(style: hzOutline(context), onPressed: () => _select(BallMode.normal), child: const Text('← Back'))),
             const SizedBox(width: 6),
             Expanded(child: _wicketButton()),
           ]),
@@ -86,9 +85,9 @@ class _BroadcastScoringPadState extends State<BroadcastScoringPad> {
   }
 
   Widget _wicketButton() => FilledButton(
-        style: FilledButton.styleFrom(backgroundColor: _wicketRed, foregroundColor: Colors.white, shape: _shape, padding: const EdgeInsets.symmetric(horizontal: 8)),
+        style: hzDanger(context, padding: const EdgeInsets.symmetric(horizontal: 8)),
         onPressed: _openWicketPanel,
-        child: const Text('WICKET', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
+        child: const Text('WICKET', maxLines: 1, style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, letterSpacing: 1)),
       );
 
   Widget _picker(String title, List<(int, String)> options, bool Function(int) onPick, int teamId) {
@@ -99,10 +98,10 @@ class _BroadcastScoringPadState extends State<BroadcastScoringPad> {
       for (final (i, (id, name)) in options.indexed)
         Padding(
           padding: const EdgeInsets.only(bottom: 6),
-          child: OutlinedButton(style: OutlinedButton.styleFrom(shape: _shape, minimumSize: const Size.fromHeight(44)), onPressed: () => onPick(id), child: Text('${i + 1}.  $name')),
+          child: FilledButton(style: hzNeutral(context).copyWith(minimumSize: const WidgetStatePropertyAll(Size.fromHeight(44))), onPressed: () => onPick(id), child: Text('${i + 1}.  $name')),
         ),
       OutlinedButton(
-        style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(46)),
+        style: hzOutline(context).copyWith(minimumSize: const WidgetStatePropertyAll(Size.fromHeight(46))),
         onPressed: () async {
           final name = await promptText(context, title: 'Add player', hint: 'Player name');
           if (name == null || name.trim().isEmpty || !mounted) return;
@@ -132,13 +131,7 @@ class _BroadcastScoringPadState extends State<BroadcastScoringPad> {
       final boundary = n == 4 || n == 6;
       return Expanded(
         child: FilledButton(
-          style: FilledButton.styleFrom(
-            padding: EdgeInsets.zero,
-            shape: _shape,
-            backgroundColor: boundary ? context.cs.primary : context.cs.surface,
-            foregroundColor: boundary ? context.cs.onPrimary : context.cs.onSurface,
-            side: boundary ? null : BorderSide(color: context.cs.outlineVariant),
-          ),
+          style: boundary ? hzAccent(context, padding: EdgeInsets.zero) : hzNeutral(context, padding: EdgeInsets.zero),
           onPressed: () => _score(n),
           child: Text('$n', style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),
         ),
@@ -149,8 +142,8 @@ class _BroadcastScoringPadState extends State<BroadcastScoringPad> {
       row(extrasH, [
         for (final (label, mode) in const [('WD', BallMode.wide), ('NB', BallMode.noBall), ('BYE', BallMode.bye), ('LB', BallMode.legBye)])
           Expanded(
-            child: OutlinedButton(
-              style: OutlinedButton.styleFrom(padding: EdgeInsets.zero, shape: _shape),
+            child: FilledButton(
+              style: hzNeutral(context, padding: EdgeInsets.zero),
               onPressed: () => _select(mode),
               child: Text(label, maxLines: 1, style: const TextStyle(fontWeight: FontWeight.bold)),
             ),
@@ -162,7 +155,7 @@ class _BroadcastScoringPadState extends State<BroadcastScoringPad> {
       row(rowH, [run(3), run(4), run(6)]),
       const SizedBox(height: gap),
       row(rowH, [
-        Expanded(flex: 5, child: OutlinedButton(style: OutlinedButton.styleFrom(shape: _shape), onPressed: app.undo, child: const Text('↶ Undo', maxLines: 1))),
+        Expanded(flex: 5, child: OutlinedButton(style: hzOutline(context), onPressed: app.undo, child: const Text('↶ Undo', maxLines: 1))),
         Expanded(flex: 7, child: _wicketButton()),
       ]),
     ]);
@@ -200,8 +193,8 @@ class _BroadcastScoringPadState extends State<BroadcastScoringPad> {
                     ? const SizedBox.shrink()
                     : SizedBox(
                         height: height,
-                        child: OutlinedButton(
-                          style: OutlinedButton.styleFrom(padding: EdgeInsets.zero, shape: _shape, foregroundColor: context.cs.onSurface),
+                        child: FilledButton(
+                          style: hzNeutral(context, padding: EdgeInsets.zero),
                           onPressed: () => _score(values[i]),
                           child: Text(label(values[i]), maxLines: 1, style: const TextStyle(fontWeight: FontWeight.w800)),
                         ),
@@ -219,9 +212,9 @@ class _BroadcastScoringPadState extends State<BroadcastScoringPad> {
         Padding(
           padding: const EdgeInsets.only(top: 8),
           child: Row(children: [
-            Expanded(child: OutlinedButton(onPressed: () => _select(BallMode.noBallBye), child: const Text('NB + Bye', maxLines: 1))),
+            Expanded(child: FilledButton(style: hzNeutral(context), onPressed: () => _select(BallMode.noBallBye), child: const Text('NB + Bye', maxLines: 1))),
             const SizedBox(width: 8),
-            Expanded(child: OutlinedButton(onPressed: () => _select(BallMode.noBallLegBye), child: const Text('NB + Leg-bye', maxLines: 1))),
+            Expanded(child: FilledButton(style: hzNeutral(context), onPressed: () => _select(BallMode.noBallLegBye), child: const Text('NB + Leg-bye', maxLines: 1))),
           ]),
         ),
     ];
@@ -358,9 +351,10 @@ class _WicketPanelState extends State<_WicketPanel> {
                   ),
                   SizedBox(
                     height: 46,
-                    child: FilledButton(
+                    child: PrimaryButton(
+                      label: 'Confirm ${type.label.toLowerCase()}',
+                      height: 46,
                       onPressed: () => widget.onScore(type, _outId, _runs, _fielderId),
-                      child: Text('Confirm ${type.label.toLowerCase()}', maxLines: 1),
                     ),
                   ),
                 ]),
@@ -369,7 +363,6 @@ class _WicketPanelState extends State<_WicketPanel> {
     ]);
   }
 
-  Widget _option(String text, bool selected, VoidCallback onTap) => selected
-      ? FilledButton(style: FilledButton.styleFrom(shape: _shape), onPressed: onTap, child: Text(text, textAlign: TextAlign.center))
-      : OutlinedButton(style: OutlinedButton.styleFrom(shape: _shape, foregroundColor: context.cs.onSurface), onPressed: onTap, child: Text(text, textAlign: TextAlign.center));
+  Widget _option(String text, bool selected, VoidCallback onTap) =>
+      FilledButton(style: selected ? hzAccent(context) : hzNeutral(context), onPressed: onTap, child: Text(text, textAlign: TextAlign.center));
 }

@@ -16,6 +16,7 @@ import '../domain/session.dart';
 import '../state/app_controller.dart';
 import 'broadcast_lineup_picker.dart';
 import 'broadcast_scoring_pad.dart';
+import 'broadcast_styles.dart';
 import 'go_live_dialog.dart';
 
 const liveRed = Color(0xFFDC2626);
@@ -186,7 +187,7 @@ class _BroadcastScreenState extends State<BroadcastScreen> {
                           style: context.tt.bodyMedium?.copyWith(color: Colors.white),
                           textAlign: TextAlign.center,
                         ),
-                        if (_android) ...[const SizedBox(height: 10), FilledButton(onPressed: _askPermissions, child: const Text('Allow'))],
+                        if (_android) ...[const SizedBox(height: 10), FilledButton(style: hzAccent(context), onPressed: _askPermissions, child: const Text('Allow'))],
                       ]),
                     ),
                   ),
@@ -265,7 +266,7 @@ class _BroadcastScreenState extends State<BroadcastScreen> {
           Text('${setup.battingTeam.name} vs ${setup.bowlingTeam.name}', style: context.tt.bodySmall, maxLines: 1, overflow: TextOverflow.ellipsis),
         ]),
       ),
-      if (!hub.isActive && _android) OutlinedButton(onPressed: BroadcastService.switchCamera, child: const Text('Flip')),
+      if (!hub.isActive && _android) OutlinedButton(style: hzOutline(context, radius: 99), onPressed: BroadcastService.switchCamera, child: const Text('Flip')),
     ]);
   }
 
@@ -275,7 +276,7 @@ class _BroadcastScreenState extends State<BroadcastScreen> {
         width: 112,
         height: 40,
         child: OutlinedButton(
-          style: OutlinedButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 6), shape: _shape),
+          style: hzOutline(context, padding: const EdgeInsets.symmetric(horizontal: 6)),
           onPressed: _secondScorerDialog,
           child: const Text('2nd scorer', maxLines: 1, softWrap: false, overflow: TextOverflow.ellipsis),
         ),
@@ -285,28 +286,26 @@ class _BroadcastScreenState extends State<BroadcastScreen> {
     ]);
   }
 
-  static final _shape = RoundedRectangleBorder(borderRadius: BorderRadius.circular(12));
-
   Widget _liveButton(BuildContext context, BroadcastHub hub, MatchSession session) {
     final s = hub.status;
     switch (s.state) {
       case 'preparing' || 'connecting':
         return OutlinedButton(
-          style: OutlinedButton.styleFrom(shape: _shape),
+          style: hzOutline(context),
           onPressed: BroadcastService.stop,
           child: Text(s.reconnecting ? 'Reconnecting… Cancel' : 'Connecting… Cancel'),
         );
       case 'live':
         return FilledButton(
-          style: FilledButton.styleFrom(backgroundColor: context.cs.surfaceContainerHighest, foregroundColor: liveRed, shape: _shape),
+          style: hzDanger(context),
           onPressed: _confirmStop,
-          child: const Text('Stop broadcast', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
+          child: const Text('Stop broadcast', maxLines: 1, style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
         );
       case 'stopping':
-        return OutlinedButton(style: OutlinedButton.styleFrom(shape: _shape), onPressed: null, child: const Text('Stopping…'));
+        return OutlinedButton(style: hzOutline(context), onPressed: null, child: const Text('Stopping…'));
       default:
         return FilledButton(
-          style: FilledButton.styleFrom(backgroundColor: liveRed, foregroundColor: Colors.white, shape: _shape),
+          style: hzDanger(context),
           onPressed: !_android
               ? null
               : () {
@@ -321,7 +320,7 @@ class _BroadcastScreenState extends State<BroadcastScreen> {
                     builder: (_) => GoLiveDialog(defaultTitle: '${setup.teamA.name} vs ${setup.teamB.name} - Live Cricket'),
                   );
                 },
-          child: Text(s.isFailed ? 'Try again' : 'Go live', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
+          child: Text(s.isFailed ? 'Try again' : 'Go live', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
         );
     }
   }
@@ -360,9 +359,9 @@ class _BroadcastScreenState extends State<BroadcastScreen> {
           child: SizedBox(
             height: 34,
             child: hub.status.overlayMode == mode
-                ? FilledButton(style: FilledButton.styleFrom(padding: padding), onPressed: () {}, child: Text(label, maxLines: 1, softWrap: false))
-                : OutlinedButton(
-                    style: OutlinedButton.styleFrom(padding: padding),
+                ? FilledButton(style: hzAccent(context, radius: 12, padding: padding), onPressed: () {}, child: Text(label, maxLines: 1, softWrap: false))
+                : FilledButton(
+                    style: hzNeutral(context, radius: 12, padding: padding),
                     onPressed: _android ? () => BroadcastService.setOverlayMode(mode) : null,
                     child: Text(label, maxLines: 1, softWrap: false),
                   ),
@@ -405,9 +404,9 @@ class _BroadcastScreenState extends State<BroadcastScreen> {
       Text('The broadcast keeps running while you set up the second innings.', style: context.tt.bodySmall),
       const SizedBox(height: 8),
       Row(children: [
-        Expanded(child: OutlinedButton(onPressed: app.undo, child: const Text('Undo', maxLines: 1))),
+        Expanded(child: OutlinedButton(style: hzOutline(context), onPressed: app.undo, child: const Text('Undo', maxLines: 1))),
         const SizedBox(width: 8),
-        Expanded(flex: 2, child: FilledButton(onPressed: () => setState(() => _choosingLineup = true), child: const Text('Start second innings', maxLines: 1))),
+        Expanded(flex: 2, child: PrimaryButton(label: 'Start second innings', height: 46, onPressed: () => setState(() => _choosingLineup = true))),
       ]),
     ]);
   }
@@ -417,15 +416,16 @@ class _BroadcastScreenState extends State<BroadcastScreen> {
       Text(session.resultText() ?? 'Match complete', style: context.tt.titleLarge),
       const SizedBox(height: 8),
       Row(children: [
-        Expanded(child: OutlinedButton(onPressed: app.undo, child: const Text('Undo last ball', maxLines: 1))),
+        Expanded(child: OutlinedButton(style: hzOutline(context), onPressed: app.undo, child: const Text('Undo last ball', maxLines: 1))),
         const SizedBox(width: 8),
         Expanded(
-          child: FilledButton(
+          child: PrimaryButton(
+            label: 'Finish',
+            height: 46,
             onPressed: () {
               BroadcastService.stop();
               app.closeMatch();
             },
-            child: const Text('Finish', maxLines: 1),
           ),
         ),
       ]),
@@ -454,7 +454,7 @@ class _BroadcastScreenState extends State<BroadcastScreen> {
       const SizedBox(height: 6),
       _overlayModeRow(context, hub),
       const SizedBox(height: 6),
-      SizedBox(height: 44, child: FilledButton(onPressed: app.takeBackScoring, child: const Text('Take over scoring', maxLines: 1))),
+      PrimaryButton(label: 'Take over scoring', height: 46, onPressed: app.takeBackScoring),
     ]);
   }
 
