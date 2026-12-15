@@ -39,7 +39,7 @@ class HomeScreen extends StatelessWidget {
           const SizedBox(width: 12),
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text('HOWZAT', style: context.tt.titleLarge?.copyWith(fontWeight: FontWeight.w900, letterSpacing: 1.4)),
+              Text('Howzat', style: context.tt.titleLarge?.copyWith(fontWeight: FontWeight.w900, letterSpacing: 1.4)),
               Text('Score every ball.', style: context.tt.bodySmall),
             ]),
           ),

@@ -19,7 +19,7 @@ add = "".join(
 )
 if add:
     t = t.replace("<application", add + "    <application", 1)
-t = re.sub(r'android:label="[^"]*"', 'android:label="HOWZAT"', t, count=1)
+t = re.sub(r'android:label="[^"]*"', 'android:label="Howzat"', t, count=1)
 t = re.sub(r'<application(?![^>]*android:usesCleartextTraffic=)', '<application android:usesCleartextTraffic="true"', t, count=1)
 if "com.facebook.sdk.ApplicationId" not in t:
     app_start = t.find("<application")
@@ -32,7 +32,7 @@ if "com.facebook.FacebookActivity" not in t:
     activities = '''
         <activity android:name="com.facebook.FacebookActivity"
             android:configChanges="keyboard|keyboardHidden|screenLayout|screenSize|orientation"
-            android:label="HOWZAT" />
+            android:label="Howzat" />
         <activity android:name="com.facebook.CustomTabActivity" android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
