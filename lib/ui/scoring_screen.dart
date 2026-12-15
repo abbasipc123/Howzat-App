@@ -604,8 +604,6 @@ class _ScoringScreenState extends State<ScoringScreen> {
   Widget _resultCard(BuildContext context, MatchSession s) {
     return AppCard(
       padding: const EdgeInsets.all(22),
-      gradient: LinearGradient(colors: [context.cs.primary.withOpacity(0.2), context.cs.surfaceContainerLow], begin: Alignment.topLeft, end: Alignment.bottomRight),
-      borderColor: context.cs.primary.withOpacity(0.5),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         const Pill('MATCH COMPLETE'),
         const SizedBox(height: 12),

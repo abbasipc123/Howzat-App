@@ -381,3 +381,61 @@ class TableCard extends StatelessWidget {
     );
   }
 }
+
+
+/// Partnership split bar, styled like the head-to-head bar: two rounded segments (batter A in the
+/// primary colour, batter B in the success colour) sized by the runs each scored, with the
+/// batters' names and figures underneath.
+class PartnershipBar extends StatelessWidget {
+  const PartnershipBar({
+    super.key,
+    required this.label,
+    required this.runs,
+    required this.balls,
+    required this.nameA,
+    required this.runsA,
+    required this.ballsA,
+    required this.nameB,
+    required this.runsB,
+    required this.ballsB,
+  });
+  final String label, nameA, nameB;
+  final int runs, balls, runsA, ballsA, runsB, ballsB;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = context.cs;
+    final tt = context.tt;
+    final colorB = context.hz.success;
+    final a = runsA < 0 ? 0 : runsA;
+    final b = runsB < 0 ? 0 : runsB;
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+        Text(label, style: tt.labelSmall?.copyWith(color: cs.onSurfaceVariant)),
+        Text('$runs ($balls)', style: tt.labelLarge?.copyWith(fontWeight: FontWeight.w700)),
+      ]),
+      const SizedBox(height: 8),
+      ClipRRect(
+        borderRadius: BorderRadius.circular(8),
+        child: SizedBox(
+          height: 10,
+          child: Row(children: [
+            if (a + b == 0)
+              Expanded(child: Container(color: cs.surfaceContainerHigh))
+            else ...[
+              if (a > 0) Expanded(flex: a, child: Container(color: cs.primary)),
+              if (a > 0 && b > 0) const SizedBox(width: 3),
+              if (b > 0) Expanded(flex: b, child: Container(color: colorB)),
+            ],
+          ]),
+        ),
+      ),
+      const SizedBox(height: 8),
+      Row(children: [
+        Expanded(child: Text('$nameA  $runsA($ballsA)', maxLines: 1, overflow: TextOverflow.ellipsis, style: tt.labelMedium?.copyWith(color: cs.primary))),
+        const SizedBox(width: 8),
+        Expanded(child: Text('$nameB  $runsB($ballsB)', maxLines: 1, overflow: TextOverflow.ellipsis, textAlign: TextAlign.end, style: tt.labelMedium?.copyWith(color: colorB))),
+      ]),
+    ]);
+  }
+}

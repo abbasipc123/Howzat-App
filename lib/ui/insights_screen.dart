@@ -83,24 +83,24 @@ class _InningsInsights extends StatelessWidget {
       ),
       if (parts.isNotEmpty) ...[
         const SectionHeader('Partnerships'),
-        for (final p in parts)
-          Padding(
-            padding: const EdgeInsets.only(bottom: 10),
-            child: AppCard(
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Row(children: [
-                  Pill(p.wicketNumber == null ? 'UNBEATEN' : 'WICKET ${p.wicketNumber}', color: p.wicketNumber == null ? context.cs.primary : context.cs.onSurfaceVariant),
-                  const Spacer(),
-                  Text('${p.runs} runs · ${p.balls} balls', style: context.tt.titleSmall),
-                ]),
-                const SizedBox(height: 10),
-                Row(children: [
-                  Expanded(child: Text('${bat(p.batterAId)}  ${p.batterARuns} (${p.batterABalls})', style: context.tt.bodyMedium)),
-                  Expanded(child: Text('${bat(p.batterBId)}  ${p.batterBRuns} (${p.batterBBalls})', textAlign: TextAlign.right, style: context.tt.bodyMedium)),
-                ]),
-              ]),
-            ),
-          ),
+        AppCard(
+          child: Column(children: [
+            for (var i = 0; i < parts.length; i++) ...[
+              if (i > 0) const Padding(padding: EdgeInsets.symmetric(vertical: 14), child: HairlineDivider()),
+              PartnershipBar(
+                label: parts[i].wicketNumber == null ? 'Unbeaten' : 'Wicket ${parts[i].wicketNumber}',
+                runs: parts[i].runs,
+                balls: parts[i].balls,
+                nameA: bat(parts[i].batterAId),
+                runsA: parts[i].batterARuns,
+                ballsA: parts[i].batterABalls,
+                nameB: bat(parts[i].batterBId),
+                runsB: parts[i].batterBRuns,
+                ballsB: parts[i].batterBBalls,
+              ),
+            ],
+          ]),
+        ),
       ],
     ]);
   }

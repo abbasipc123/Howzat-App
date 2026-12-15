@@ -158,9 +158,7 @@ class _InningsSwitcher extends StatelessWidget {
                   border: Border.all(color: i == selected ? cs.primary : cs.outlineVariant),
                 ),
                 child: Text(
-                  withScore
-                      ? '${session.innings[i].setup.battingTeam.name}  ${session.innings[i].state.totalRuns}/${session.innings[i].state.wickets}'
-                      : '${i + 1}. ${session.innings[i].setup.battingTeam.name}',
+                  session.innings[i].setup.battingTeam.name,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   textAlign: TextAlign.center,
@@ -222,21 +220,21 @@ Widget _shareButton(MatchSession s) => GhostButton(label: 'Share scorecard', ico
 Widget _motmCard(BuildContext context, MatchSession s, {bool neutralBackground = false}) {
   final award = ManOfTheMatch.compute(s);
   if (award == null) return const SizedBox.shrink();
+  // Same box as the scoring screen's match-complete card.
   return AppCard(
-    color: neutralBackground ? context.cs.surfaceContainerLow : context.hz.gold.withOpacity(0.12),
-    borderColor: neutralBackground ? context.cs.outlineVariant : context.hz.gold.withOpacity(0.5),
+    color: context.hz.gold.withOpacity(0.12),
+    borderColor: context.hz.gold.withOpacity(0.5),
+    padding: const EdgeInsets.all(14),
     child: Row(children: [
-      _teamAvatar(context, award.teamName, 46),
+      Icon(Icons.military_tech_rounded, color: context.hz.gold, size: 30),
       const SizedBox(width: 12),
       Expanded(
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text('MAN OF THE MATCH', style: context.tt.labelSmall?.copyWith(color: context.hz.gold)),
-          Text(award.playerName, style: context.tt.titleLarge),
-          Text(award.teamName, style: context.tt.bodySmall?.copyWith(color: context.cs.onSurfaceVariant)),
-          if (award.summary.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 4), child: Text(award.summary, style: context.tt.bodySmall)),
+          Text('MAN OF THE MATCH', style: context.tt.labelSmall),
+          Text(award.playerName, style: context.tt.titleMedium),
+          Text('${award.teamName} · ${award.summary}', style: context.tt.bodySmall),
         ]),
       ),
-      Icon(Icons.military_tech_rounded, color: context.hz.gold, size: 30),
     ]),
   );
 }
@@ -936,6 +934,20 @@ class _MatchInsightsPageState extends State<MatchInsightsPage> {
             const SizedBox(width: 10),
             Expanded(child: _StatTile('Best stand', best?.runs.toString() ?? '—', best == null ? 'no runs yet' : '${best.balls} balls')),
           ]),
+          if (current != null) ...[
+            const SizedBox(height: 14),
+            PartnershipBar(
+              label: 'Current partnership',
+              runs: current.runs,
+              balls: current.balls,
+              nameA: rec.setup.battingTeam.playerById(current.batterAId)?.name ?? 'Player',
+              runsA: current.batterARuns,
+              ballsA: current.batterABalls,
+              nameB: rec.setup.battingTeam.playerById(current.batterBId)?.name ?? 'Player',
+              runsB: current.batterBRuns,
+              ballsB: current.batterBBalls,
+            ),
+          ],
           const SizedBox(height: 14),
           _WormGraph(session: s),
         ]),
