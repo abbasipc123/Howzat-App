@@ -6,6 +6,7 @@ import '../state/app_controller.dart';
 import '../sync/sync_repository.dart';
 import '../sync/auth_repository.dart';
 import 'profile_screen.dart';
+import 'broadcast_customizer_screen.dart';
 
 class AccountScreen extends StatefulWidget {
   const AccountScreen({super.key});
@@ -37,6 +38,20 @@ class _AccountScreenState extends State<AccountScreen> {
           Icon(Icons.badge_outlined, color: context.cs.primary),
           const SizedBox(width: 12),
           Expanded(child: Text('Your profile (name & photo)', style: context.tt.titleSmall)),
+          Icon(Icons.chevron_right_rounded, color: context.cs.onSurfaceVariant),
+        ]),
+      ),
+      const SizedBox(height: 12),
+      AppCard(
+        onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const BroadcastCustomizerScreen())),
+        child: Row(children: [
+          Icon(Icons.palette_rounded, color: context.cs.primary),
+          const SizedBox(width: 12),
+          Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text('Scoreboard Presets & Customizer', style: context.tt.titleSmall),
+            const SizedBox(height: 2),
+            Text('Personalize your live broadcast graphics', style: context.tt.bodySmall),
+          ])),
           Icon(Icons.chevron_right_rounded, color: context.cs.onSurfaceVariant),
         ]),
       ),

@@ -2,7 +2,6 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 import 'package:flutter/material.dart';
-import 'package:image_picker/image_picker.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:provider/provider.dart';
 import '../broadcast/broadcast_service.dart';
@@ -33,14 +32,13 @@ class _BroadcastCustomizerScreenState extends State<BroadcastCustomizerScreen> {
   Map<String, Object?> _values = {};
   int _slot = 1;
   String _mode = 'LIVE_SCORE';
-  String? _previous;
   String? _sourceId; // null = first saved match, or the sample
   bool _sample = false;
   Uint8List? _png;
   String? _message;
   String? _ground;
   final _sponsor = TextEditingController();
-  Timer? _anim;
+  Timer? _renderDebounce;
   int _renderToken = 0;
 
   bool get _android => Platform.isAndroid;
@@ -54,7 +52,7 @@ class _BroadcastCustomizerScreenState extends State<BroadcastCustomizerScreen> {
 
   @override
   void dispose() {
-    _anim?.cancel();
+    _renderDebounce?.cancel();
     _sponsor.dispose();
     super.dispose();
   }
@@ -81,7 +79,7 @@ class _BroadcastCustomizerScreenState extends State<BroadcastCustomizerScreen> {
       _values = s.values;
       _sponsor.text = (_values['sponsor'] as String?) ?? '';
     });
-    _render();
+    _scheduleRender();
   }
 
   MatchSession? _session(AppController app) {
@@ -98,6 +96,13 @@ class _BroadcastCustomizerScreenState extends State<BroadcastCustomizerScreen> {
     final setup = MatchSetup(rules: MatchRules(oversPerInnings: 20), teamA: a, teamB: b, battingFirstTeamId: 1);
     final r = MatchSession.start(setup, 1, 2, 3);
     return r is SessionApplied ? r.session : null;
+  }
+
+  void _scheduleRender() {
+    _renderDebounce?.cancel();
+    _renderDebounce = Timer(const Duration(milliseconds: 55), () {
+      if (mounted) _render();
+    });
   }
 
   Future<void> _render({String? previous, double progress = 1}) async {
@@ -118,24 +123,25 @@ class _BroadcastCustomizerScreenState extends State<BroadcastCustomizerScreen> {
 
   void _setMode(String mode) {
     if (mode == _mode) return;
-    final from = _mode;
     setState(() {
       _mode = mode;
-      _previous = from;
     });
-    _anim?.cancel();
-    var step = 0;
-    _anim = Timer.periodic(const Duration(milliseconds: 25), (t) {
-      step++;
-      _render(previous: from, progress: step / 7);
-      if (step >= 7) t.cancel();
-    });
+    // Avoid firing seven expensive platform renders for one tap.
+    _scheduleRender();
   }
 
   Future<void> _loadPreset(int slot) async {
-    final s = await BroadcastService.loadPreset(slot);
-    _apply(s, activeSlot: slot);
-    setState(() => _message = 'Loaded ${GraphicsSettings.presetName(slot)}');
+    setState(() {
+      _slot = slot;
+      _message = 'Loading ${GraphicsSettings.presetName(slot)}...';
+    });
+    try {
+      final s = await BroadcastService.loadPreset(slot);
+      _apply(s, activeSlot: slot);
+      if (mounted) setState(() => _message = 'Loaded ${GraphicsSettings.presetName(slot)}');
+    } catch (_) {
+      if (mounted) setState(() => _message = 'Could not load this preset. Please try again.');
+    }
   }
 
   void _set(String key, Object? value) {
@@ -143,47 +149,47 @@ class _BroadcastCustomizerScreenState extends State<BroadcastCustomizerScreen> {
       _values = {..._values, key: value};
       _message = null;
     });
-    _render();
+    _scheduleRender();
   }
 
   int _color(String key, int fallback) => ((_values[key] as num?)?.toInt() ?? fallback) & 0xFFFFFFFF;
 
   Future<void> _style(String name, String label) async {
-    final s = await BroadcastService.applyLayout(name);
-    setState(() {
-      _settings = s;
-      _values = s.values;
-      _message = 'Style: $label. Colours set to match; change them below if you like.';
-    });
-    _render();
+    setState(() => _message = 'Applying $label...');
+    try {
+      final s = await BroadcastService.applyLayout(name);
+      if (!mounted) return;
+      setState(() {
+        _settings = s;
+        _values = s.values;
+        _message = 'Style: $label. Colours set to match; change them below if you like.';
+      });
+      _scheduleRender();
+    } catch (_) {
+      if (mounted) setState(() => _message = 'Could not apply this style. Please try again.');
+    }
   }
 
   Future<void> _save() async {
     final app = context.read<AppController>();
+    setState(() => _message = 'Saving preset...');
     if (app.scoringAsSecondPhone) {
       app.sendRemoteBroadcastCommand('graphics', _values);
       setState(() => _message = 'Graphics sent to the camera phone.');
       return;
     }
-    final s = await BroadcastService.savePreset(_slot, _values);
-    setState(() {
-      _settings = s;
-      _message = 'Saved successfully to Preset $_slot!';
-    });
+    try {
+      final s = await BroadcastService.savePreset(_slot, _values);
+      if (!mounted) return;
+      setState(() {
+        _settings = s;
+        _message = 'Saved successfully to Preset $_slot!';
+      });
+    } catch (_) {
+      if (mounted) setState(() => _message = 'Could not save this preset. Please try again.');
+    }
   }
 
-  Future<void> _upload() async {
-    final x = await ImagePicker().pickImage(source: ImageSource.gallery);
-    if (x == null) return;
-    final dir = await getApplicationSupportDirectory();
-    final dest = File('${dir.path}/custom_ground.jfif');
-    await File(x.path).copy(dest.path);
-    setState(() {
-      _ground = dest.path;
-      _message = 'Custom ground background uploaded successfully!';
-    });
-    _render();
-  }
 
   // ---- widgets ----------------------------------------------------------------------------
 
@@ -236,24 +242,38 @@ class _BroadcastCustomizerScreenState extends State<BroadcastCustomizerScreen> {
 
     return Scaffold(
       appBar: AppBar(title: const Text('Scoreboard Presets & Customizer')),
-      body: ListView(padding: const EdgeInsets.all(16), children: [
-        Text('Manage up to 3 presets & default style', style: context.tt.bodyMedium?.copyWith(color: context.cs.onSurfaceVariant)),
-        const SizedBox(height: 12),
-        if (!_android) const AppCard(child: Text('The scoreboard designer works on Android only.')),
-        TableCard(title: 'Live Overlay Preview', children: [
-          _pad([
-            Wrap(spacing: 8, children: [for (final (m, l) in _modes) ChoiceChip(label: Text(l), selected: _mode == m, onSelected: (_) => _setMode(m))]),
-            const SizedBox(height: 10),
-            ClipRRect(
-              borderRadius: BorderRadius.circular(12),
-              child: AspectRatio(aspectRatio: 16 / 9, child: ColoredBox(color: Colors.black, child: _png == null ? const Center(child: CircularProgressIndicator()) : Image.memory(_png!, fit: BoxFit.cover, gaplessPlayback: true))),
-            ),
-            const SizedBox(height: 10),
-            OutlinedButton(onPressed: _android ? _upload : null, child: const Text('+ Upload / Background Image For Better Preview')),
+      body: Column(children: [
+        // Kept outside the scrolling controls so the live preview remains visible while editing.
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+          child: TableCard(title: 'Live Overlay Preview', children: [
+            _pad([
+              Wrap(spacing: 8, runSpacing: 4, children: [
+                for (final (m, l) in _modes)
+                  ChoiceChip(label: Text(l), selected: _mode == m, onSelected: _android ? (_) => _setMode(m) : null),
+              ]),
+              const SizedBox(height: 8),
+              ClipRRect(
+                borderRadius: BorderRadius.circular(12),
+                child: AspectRatio(
+                  aspectRatio: 16 / 9,
+                  child: ColoredBox(
+                    color: Colors.black,
+                    child: _png == null
+                        ? const Center(child: CircularProgressIndicator())
+                        : Image.memory(_png!, fit: BoxFit.cover, gaplessPlayback: true),
+                  ),
+                ),
+              ),
+            ]),
           ]),
-        ]),
-        const SizedBox(height: 12),
-        TableCard(title: 'Scoreboard Presets', children: [
+        ),
+        Expanded(
+          child: ListView(padding: const EdgeInsets.fromLTRB(16, 8, 16, 24), children: [
+            Text('Manage up to 3 presets & default style', style: context.tt.bodyMedium?.copyWith(color: context.cs.onSurfaceVariant)),
+            const SizedBox(height: 12),
+            if (!_android) const AppCard(child: Text('The scoreboard designer works on Android only.')),
+            TableCard(title: 'Scoreboard Presets', children: [
           _pad([
             Wrap(spacing: 8, runSpacing: 8, children: [
               for (final slot in [1, 2, 3, 0, 4, 5, 6])
@@ -281,7 +301,7 @@ class _BroadcastCustomizerScreenState extends State<BroadcastCustomizerScreen> {
                 selected: _sample || saved.isEmpty,
                 onSelected: (_) {
                   setState(() => _sample = true);
-                  _render();
+                  _scheduleRender();
                 },
               ),
               for (final m in saved)
@@ -293,7 +313,7 @@ class _BroadcastCustomizerScreenState extends State<BroadcastCustomizerScreen> {
                       _sample = false;
                       _sourceId = m.id;
                     });
-                    _render();
+                    _scheduleRender();
                   },
                 ),
             ]),
@@ -340,7 +360,9 @@ class _BroadcastCustomizerScreenState extends State<BroadcastCustomizerScreen> {
           FilledButton(onPressed: _android ? _save : null, child: Text('Save to Preset $_slot'))
         else
           Text(readOnlyText, style: context.tt.bodySmall?.copyWith(color: context.cs.onSurfaceVariant)),
-        const SizedBox(height: 24),
+            const SizedBox(height: 24),
+          ]),
+        ),
       ]),
     );
   }
