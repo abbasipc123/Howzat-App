@@ -21,6 +21,8 @@ jobs:
       - name: Android permissions
         run: python3 tools/patch_android.py
       - run: flutter pub get
+      - name: Generate HOWZAT app launcher icon
+        run: dart run flutter_launcher_icons
       - name: Build APK (retries on network errors such as 429)
         run: |
           for i in 1 2 3; do
