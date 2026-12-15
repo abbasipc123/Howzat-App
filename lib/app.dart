@@ -10,7 +10,7 @@ class HowzatApp extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = context.watch<ThemeController>();
     return MaterialApp(
-      title: 'Howzat',
+      title: 'HOWZAT',
       debugShowCheckedModeBanner: false,
       themeMode: t.mode,
       theme: buildTheme(t.palette, Brightness.light),

@@ -89,11 +89,9 @@ class _HowzatBootstrapState extends State<_HowzatBootstrap> {
         backgroundColor: const Color(0xFF101216),
         body: Center(
           child: Column(mainAxisSize: MainAxisSize.min, children: [
-            Container(
-              width: 68,
-              height: 68,
-              decoration: BoxDecoration(color: const Color(0xFF26313A), borderRadius: BorderRadius.circular(22)),
-              child: const Icon(Icons.sports_cricket_rounded, color: Color(0xFF8DB7D8), size: 36),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(22),
+              child: Image.asset('assets/images/howzat-icon.png', width: 68, height: 68, fit: BoxFit.cover),
             ),
             const SizedBox(height: 18),
             const Text('HOWZAT', style: TextStyle(color: Colors.white, fontSize: 22, fontWeight: FontWeight.w800, letterSpacing: 2.2)),

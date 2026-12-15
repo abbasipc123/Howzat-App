@@ -22,7 +22,6 @@ class HomeScreen extends StatelessWidget {
     final app = context.watch<AppController>();
     final live = app.liveMatches;
     final done = app.finishedMatches.take(5).toList();
-    final user = app.auth.currentUser;
     final cs = context.cs;
 
     return ListView(
@@ -33,13 +32,14 @@ class HomeScreen extends StatelessWidget {
           Container(
             width: 40,
             height: 40,
-            decoration: BoxDecoration(color: cs.primary, borderRadius: BorderRadius.circular(12)),
-            child: Icon(Icons.sports_cricket, color: cs.onPrimary, size: 22),
+            decoration: BoxDecoration(borderRadius: BorderRadius.circular(12)),
+            clipBehavior: Clip.antiAlias,
+            child: Image.asset('assets/images/howzat-icon.png', width: 40, height: 40, fit: BoxFit.cover),
           ),
           const SizedBox(width: 12),
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(user == null ? 'Howzat' : 'Hi, ${user.displayName ?? 'scorer'}', style: context.tt.titleLarge),
+              Text('HOWZAT', style: context.tt.titleLarge?.copyWith(fontWeight: FontWeight.w900, letterSpacing: 1.4)),
               Text('Score every ball.', style: context.tt.bodySmall),
             ]),
           ),
