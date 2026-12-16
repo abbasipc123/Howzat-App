@@ -172,3 +172,28 @@ if "kotlin.jvm.target.validation.mode" not in existing:
         existing += "\n"
     props.write_text(existing + "kotlin.jvm.target.validation.mode=warning\n")
     print("Kotlin JVM target validation set to warning")
+
+# Sign every build with the same key. Without this each GitHub runner makes its
+# own debug key, and Google sign-in only works for keys registered in Firebase.
+keystore = pathlib.Path("tools/debug.keystore")
+if not keystore.exists():
+    raise SystemExit("tools/debug.keystore is missing")
+SIGNING_KTS = '''
+android {
+    signingConfigs {
+        getByName("debug") {
+            storeFile = file("../../tools/debug.keystore")
+            storePassword = "android"
+            keyAlias = "androiddebugkey"
+            keyPassword = "android"
+        }
+    }
+}
+'''
+SIGNING_GROOVY = SIGNING_KTS.replace('getByName("debug")', "debug").replace(
+    'storeFile = file("../../tools/debug.keystore")', 'storeFile file("../../tools/debug.keystore")')
+for name, block in (("android/app/build.gradle.kts", SIGNING_KTS), ("android/app/build.gradle", SIGNING_GROOVY)):
+    f = pathlib.Path(name)
+    if f.exists() and "tools/debug.keystore" not in f.read_text():
+        f.write_text(f.read_text().rstrip() + "\n" + block)
+        print("Fixed signing key set in", name)

@@ -142,7 +142,43 @@ class FixtureResults {
 }
 
 class TournamentLogic {
-  static List<Fixture> leagueFixtures(Tournament t) => t.fixtures.where((f) => f.stage == Stage.league).toList();
+  /// The fixtures that count towards the table. In a knockout, all of them do.
+  static List<Fixture> leagueFixtures(Tournament t) => isKnockout(t) ? t.fixtures : t.fixtures.where((f) => f.stage == Stage.league).toList();
+
+  static bool isKnockout(Tournament t) => t.format == 'Knockout';
+
+  /// Stage name of match [index] in a knockout round that [alive] teams enter.
+  static String knockoutStage(int alive, int index) {
+    if (alive <= 2) return Stage.finalMatch;
+    if (alive <= 4) return index == 0 ? Stage.semi1 : Stage.semi2;
+    return alive == 8 ? 'Quarter-final' : 'Round of $alive';
+  }
+
+  /// The next knockout round, from the winners of the matches so far.
+  static List<Fixture> _nextRound(Tournament t, SessionOf sessionOf) {
+    if (t.fixtures.isEmpty || t.fixtures.any((f) => f.stage == Stage.finalMatch)) return [];
+    final ordered = [...t.fixtures]..sort((a, b) => a.number.compareTo(b.number));
+    final out = <String>{};
+    for (final f in ordered) {
+      final winner = fixtureWinner(f, sessionOf(f));
+      if (winner == null) return []; // still to be played or decided
+      out.add(winner == f.teamAId ? f.teamBId : f.teamAId);
+    }
+    final last = ordered.where((f) => f.stage == ordered.last.stage).toList();
+    final played = {for (final f in last) ...[f.teamAId, f.teamBId]};
+    // Teams that had a bye go first, so they play in this round.
+    final alive = [
+      for (final x in t.teams)
+        if (!out.contains(x.id) && !played.contains(x.id)) x.id,
+      for (final f in last)
+        if (!out.contains(fixtureWinner(f, sessionOf(f)))) fixtureWinner(f, sessionOf(f))!,
+    ];
+    final next = ordered.last.number + 1;
+    return [
+      for (var i = 0; i + 1 < alive.length; i += 2)
+        Fixture(number: next + i ~/ 2, teamAId: alive[i], teamBId: alive[i + 1], stage: knockoutStage(alive.length, i ~/ 2)),
+    ];
+  }
 
   static List<FinishedFixture> leagueResults(Tournament t, SessionOf sessionOf) =>
       leagueFixtures(t).map((f) => FixtureResults.from(f, sessionOf(f))).whereType<FinishedFixture>().toList();
@@ -154,6 +190,32 @@ class TournamentLogic {
       return adj == null ? s : s.withAdjustment(adj.points, adj.netRunRate);
     }).toList();
     return StandingsCalculator.sort(adjusted);
+  }
+
+  /// The points table of one group.
+  static List<Standing> groupStandings(Tournament t, SessionOf sessionOf, int group) =>
+      standings(t, sessionOf).where((s) => t.groups[group].contains(s.teamId)).toList();
+
+  /// Teams in knockout seed order, each with its table position. The semi-finals
+  /// are seed 1 v 4 and seed 2 v 3.
+  static List<(String, String)> qualifiers(Tournament t, SessionOf sessionOf) {
+    if (!t.hasGroups) {
+      const places = ['1st', '2nd', '3rd', '4th'];
+      final table = standings(t, sessionOf);
+      return [for (var i = 0; i < table.length && i < 4; i++) (table[i].teamId, places[i])];
+    }
+    final tables = [for (var g = 0; g < t.groups.length; g++) groupStandings(t, sessionOf, g)];
+    (String, String) at(int g, int place) => (tables[g][place].teamId, '${place == 0 ? '1st' : '2nd'} ${Tournament.groupName(g)}');
+    if (tables.length == 2) return [at(0, 0), at(1, 0), at(0, 1), at(1, 1)]; // A1 v B2, B1 v A2
+    if (tables.length >= 4) return [at(0, 0), at(2, 0), at(3, 0), at(1, 0)]; // A1 v B1, C1 v D1
+    // Three groups: the winners plus the best runner-up.
+    final winners = StandingsCalculator.sort([for (final x in tables) x[0]]);
+    final second = StandingsCalculator.sort([for (final x in tables) x[1]]).first;
+    (String, String) label(Standing s, String place) => (s.teamId, '$place ${Tournament.groupName(t.groupOf(s.teamId))}');
+    final seeds = [for (final w in winners) label(w, '1st'), label(second, '2nd')];
+    // Two teams from one group should not meet again in the semi-final.
+    if (t.groupOf(seeds[0].$1) == t.groupOf(seeds[3].$1)) return [seeds[1], seeds[0], seeds[2], seeds[3]];
+    return seeds;
   }
 
   static bool isDecided(Fixture f, MatchSession? s) => f.noResult || s?.status == MatchStatus.complete;
@@ -178,13 +240,14 @@ class TournamentLogic {
 
   /// Knockout fixtures that can be created now (semi-finals, then the final), or empty.
   static List<Fixture> nextKnockouts(Tournament t, SessionOf sessionOf) {
+    if (isKnockout(t)) return _nextRound(t, sessionOf);
     if (!leagueComplete(t, sessionOf)) return [];
     if (t.fixtures.any((f) => f.stage == Stage.finalMatch)) return [];
     final next = (t.fixtures.isEmpty ? 0 : t.fixtures.map((f) => f.number).reduce((a, b) => a > b ? a : b)) + 1;
     final semis = t.fixtures.where((f) => f.stage == Stage.semi1 || f.stage == Stage.semi2).toList();
 
     if (semis.isEmpty) {
-      final table = standings(t, sessionOf).map((s) => s.teamId).toList();
+      final table = qualifiers(t, sessionOf).map((q) => q.$1).toList();
       if (table.length >= 4) {
         return [
           Fixture(number: next, teamAId: table[0], teamBId: table[3], stage: Stage.semi1),
@@ -217,13 +280,15 @@ class TournamentText {
     sb.writeln('Format: ${t.overs} overs, ${t.ballsPerOver} balls per over');
     final champ = TournamentLogic.champion(t, sessionOf);
     if (champ != null) sb.writeln('CHAMPION: ${name(champ)}');
-    sb
-      ..writeln()
-      ..writeln('POINTS TABLE')
-      ..writeln('Team          P  W  L  T NR Pts     NRR');
-    for (final s in TournamentLogic.standings(t, sessionOf)) {
+    for (var g = 0; g < (t.hasGroups ? t.groups.length : 1); g++) {
+      sb
+        ..writeln()
+        ..writeln(t.hasGroups ? '${Tournament.groupName(g).toUpperCase()} TABLE' : 'POINTS TABLE')
+        ..writeln('Team          P  W  L  T NR Pts     NRR');
+      for (final s in t.hasGroups ? TournamentLogic.groupStandings(t, sessionOf, g) : TournamentLogic.standings(t, sessionOf)) {
       final n = name(s.teamId);
       sb.writeln('${(n.length > 10 ? n.substring(0, 10) : n).padRight(10)} ${'${s.played}'.padLeft(2)} ${'${s.won}'.padLeft(2)} ${'${s.lost}'.padLeft(2)} ${'${s.tied}'.padLeft(2)} ${'${s.noResults}'.padLeft(2)} ${'${s.points}'.padLeft(3)} ${(s.netRunRate >= 0 ? '+' : '') + s.netRunRate.toStringAsFixed(3)}');
+    }
     }
     sb
       ..writeln()

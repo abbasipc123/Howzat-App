@@ -128,9 +128,10 @@ class _TournamentScreenState extends State<TournamentScreen> {
     Widget teamGrid({required bool fixturesOnly}) {
       String caption(TournamentTeam x) {
         final mine = t.fixtures.where((f) => f.teamAId == x.id || f.teamBId == x.id);
+        final group = t.hasGroups && t.groupOf(x.id) >= 0 ? '${Tournament.groupName(t.groupOf(x.id))} · ' : '';
         return fixturesOnly
-            ? '${mine.length} fixtures'
-            : '${mine.where((f) => TournamentLogic.isDecided(f, sessionOf(f))).length} / ${mine.length} played';
+            ? '$group${mine.length} fixtures'
+            : '$group${mine.where((f) => TournamentLogic.isDecided(f, sessionOf(f))).length} / ${mine.length} played';
       }
 
       return StatelessGrid(children: [
@@ -147,11 +148,17 @@ class _TournamentScreenState extends State<TournamentScreen> {
       ]);
     }
 
-    Widget pointsTable() => _PointsTable(
+    Widget table([int? group]) => _PointsTable(
           t: t,
+          group: group,
           sessionOf: sessionOf,
           logo: (id, name) => _logo(app, id, name, 24),
         );
+    Widget pointsTable() => !t.hasGroups
+        ? table()
+        : Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            for (var g = 0; g < t.groups.length; g++) ...[SectionHeader(Tournament.groupName(g)), table(g)],
+          ]);
 
     List<Widget> fixtureCards(List<Fixture> list, {bool plain = false}) => [
           for (final f in list)
@@ -172,7 +179,11 @@ class _TournamentScreenState extends State<TournamentScreen> {
         : Padding(
             padding: const EdgeInsets.only(bottom: 12),
             child: PrimaryButton(
-              label: knockouts.first.stage == Stage.finalMatch ? 'Add the final' : 'Add semi-finals',
+              label: switch (knockouts.first.stage) {
+                Stage.finalMatch => 'Add the final',
+                Stage.semi1 => 'Add semi-finals',
+                _ => 'Add next round',
+              },
               icon: Icons.account_tree_rounded,
               onPressed: () => app.addFixtures(t.id, knockouts),
             ),
@@ -185,6 +196,7 @@ class _TournamentScreenState extends State<TournamentScreen> {
           child: Column(children: [
             InfoLine('Name', t.name),
             InfoLine('Format', t.format),
+            if (t.hasGroups) InfoLine('Groups', '${t.groups.length}'),
             InfoLine('Venue', t.venue.isEmpty ? 'Not added' : t.venue),
             InfoLine('Starts', t.startDate.isEmpty ? 'Not added' : t.startDate),
             InfoLine('Ends', t.endDate.isEmpty ? 'Not added' : t.endDate),
@@ -401,13 +413,14 @@ class StatelessGrid extends StatelessWidget {
 typedef _Logo = Widget Function(String id, String name);
 
 class _PointsTable extends StatelessWidget {
-  const _PointsTable({required this.t, required this.sessionOf, required this.logo});
+  const _PointsTable({required this.t, required this.sessionOf, required this.logo, this.group});
   final Tournament t;
+  final int? group;
   final SessionOf sessionOf;
   final _Logo logo;
   @override
   Widget build(BuildContext context) {
-    final rows = TournamentLogic.standings(t, sessionOf);
+    final rows = group == null ? TournamentLogic.standings(t, sessionOf) : TournamentLogic.groupStandings(t, sessionOf, group!);
     final tt = context.tt;
     Widget c(String s, {double w = 22, TextStyle? style}) => SizedBox(width: w, child: Text(s, textAlign: TextAlign.center, maxLines: 1, style: style ?? tt.bodySmall));
     return AppCard(
@@ -484,7 +497,9 @@ class _FixtureCard extends StatelessWidget {
     final nameA = _teamName(t, f.teamAId), nameB = _teamName(t, f.teamBId);
     final stateText = f.noResult ? 'No result' : (s == null ? 'Not started' : (decided ? 'Completed' : 'In progress'));
     final status = f.noResult ? MatchCardStatus.completed : (s == null ? MatchCardStatus.upcoming : (decided ? MatchCardStatus.completed : MatchCardStatus.live));
-    final label = 'Match ${f.number}${f.stage == Stage.league ? '' : ' · ${f.stage}'} · $stateText';
+    final group = f.stage == Stage.league && t.hasGroups ? t.groupOf(f.teamAId) : -1;
+    final stage = f.stage != Stage.league ? ' · ${f.stage}' : (group >= 0 ? ' · ${Tournament.groupName(group)}' : '');
+    final label = 'Match ${f.number}$stage · $stateText';
     final venue = f.venue.trim();
 
     String? resultText;
@@ -638,7 +653,7 @@ Future<void> editFixture(BuildContext context, Tournament t, [Fixture? f]) async
         title: Text(f == null ? 'Add fixture' : 'Edit fixture'),
         content: SingleChildScrollView(
           child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-            if (f == null) ...[
+            if (f == null || f.matchId == null) ...[
               pick('Team A', a, null, (v) => a = v),
               const SizedBox(height: 10),
               pick('Team B', b, a, (v) => b = v),
@@ -776,7 +791,8 @@ class TournamentTeamScreen extends StatelessWidget {
     final t = app.tournamentById(tournamentId);
     if (t == null) return const Scaffold(body: SizedBox.shrink());
     final name = _teamName(t, teamId);
-    final table = TournamentLogic.standings(t, app.sessionOf);
+    final group = t.hasGroups ? t.groupOf(teamId) : -1;
+    final table = group >= 0 ? TournamentLogic.groupStandings(t, app.sessionOf, group) : TournamentLogic.standings(t, app.sessionOf);
     final st = table.where((s) => s.teamId == teamId).firstOrNull;
     final fixtures = t.fixtures.where((f) => f.teamAId == teamId || f.teamBId == teamId).toList();
     final squad = app.teams.where((x) => x.id == teamId).firstOrNull;
@@ -807,7 +823,7 @@ class TournamentTeamScreen extends StatelessWidget {
         const SectionHeader('Tournament record'),
         AppCard(
           child: Column(children: [
-            InfoLine('Position', '${table.indexWhere((s) => s.teamId == teamId) + 1} of ${t.teams.length}'),
+            InfoLine('Position', '${table.indexWhere((s) => s.teamId == teamId) + 1} of ${table.length}${group >= 0 ? ' in ${Tournament.groupName(group)}' : ''}'),
             InfoLine('Lost', '${st?.lost ?? 0}'),
             InfoLine('Tied', '${st?.tied ?? 0}'),
             InfoLine('No results', '${st?.noResults ?? 0}'),

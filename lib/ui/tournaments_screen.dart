@@ -100,10 +100,34 @@ class _TournamentCreateScreenState extends State<TournamentCreateScreen> {
   String _search = '';
   String _format = 'Round robin';
   int _overs = 20, _balls = 6, _players = 11;
+  bool _useGroups = false;
+  int _groupCount = 2, _perGroup = 4;
+  /// Selected team id to group index. Teams not listed are not placed yet.
+  final _groupOf = <String, int>{};
   bool _freeHit = false;
   String? _error;
 
   static const formats = ['Round robin', 'Double round robin', 'Knockout', 'Custom fixtures'];
+
+  bool get _grouped => _useGroups && _format.endsWith('ound robin');
+
+  List<List<String>> _groups() => [
+        for (var g = 0; g < _groupCount; g++) [for (final id in _selected) if (_groupOf[id] == g) id],
+      ];
+
+  /// Shuffles the selected teams and deals them out so the groups are even.
+  void _randomSeed() {
+    if (_selected.length > _groupCount * _perGroup) {
+      return setState(() => _error = 'Too many teams for these groups. Add groups or teams per group.');
+    }
+    final ids = [..._selected]..shuffle();
+    setState(() {
+      _error = null;
+      _groupOf
+        ..clear()
+        ..addAll({for (var i = 0; i < ids.length; i++) ids[i]: i % _groupCount});
+    });
+  }
 
   void _create() {
     final app = context.read<AppController>();
@@ -113,6 +137,14 @@ class _TournamentCreateScreenState extends State<TournamentCreateScreen> {
     if (wide < 0 || wide > 10 || noBall < 0 || noBall > 10) return setState(() => _error = 'Wide and no-ball penalties must be between 0 and 10.');
     if (wickets < 0 || wickets > 22) return setState(() => _error = 'Wickets must be 0 (automatic) or between 1 and 22.');
     if (_selected.length < 2) return setState(() => _error = 'Select at least 2 teams.');
+    if (_grouped) {
+      final groups = _groups();
+      if (_selected.any((id) => (_groupOf[id] ?? _groupCount) >= _groupCount)) return setState(() => _error = 'Put every team in a group, or use Random seed.');
+      for (var g = 0; g < groups.length; g++) {
+        if (groups[g].length < 2) return setState(() => _error = '${Tournament.groupName(g)} needs at least 2 teams.');
+        if (groups[g].length > _perGroup) return setState(() => _error = '${Tournament.groupName(g)} has more than $_perGroup teams.');
+      }
+    }
     for (final id in _selected) {
       final pub = _public[id];
       if (pub != null && app.importPublicTeam(pub) == null) {
@@ -124,6 +156,7 @@ class _TournamentCreateScreenState extends State<TournamentCreateScreen> {
       name: _name.text, overs: _overs, freeHit: _freeHit, teamIds: _selected, format: _format, venue: _venue.text,
       startDate: _start.text, endDate: _end.text, ballsPerOver: _balls, playersPerTeam: _players,
       widePenalty: wide, noBallPenalty: noBall, wickets: wickets, lastBatterCanBatAlone: _lastAlone, junior: _junior,
+      groups: _grouped ? _groups() : const [],
     );
     if (r.startsWith('ok:')) {
       Navigator.pushReplacement(context, MaterialPageRoute(builder: (_) => TournamentScreen(tournamentId: r.substring(3))));
@@ -191,6 +224,7 @@ class _TournamentCreateScreenState extends State<TournamentCreateScreen> {
             });
           },
         ),
+        if (_format.endsWith('ound robin')) ..._groupSection(context, app),
         const SectionHeader('Rules'),
         AppCard(
           child: Column(children: [
@@ -232,6 +266,46 @@ class _TournamentCreateScreenState extends State<TournamentCreateScreen> {
         PrimaryButton(label: 'Create tournament', icon: Icons.emoji_events_rounded, onPressed: _create),
       ])),
     );
+  }
+
+  List<Widget> _groupSection(BuildContext context, AppController app) {
+    String nameOf(String id) => _public[id]?.name ?? app.teams.where((t) => t.id == id).firstOrNull?.name ?? '?';
+    final groups = _groups();
+    return [
+      const SectionHeader('Pools / groups'),
+      AppCard(
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('Split teams into groups'), value: _useGroups, onChanged: (v) => setState(() => _useGroups = v)),
+          if (_useGroups) ...[
+            _stepper(context, 'Number of groups', _groupCount, 2, Tournament.maxGroups, (v) => setState(() {
+                  _groupCount = v;
+                  _groupOf.removeWhere((_, g) => g >= v);
+                })),
+            const Divider(height: 22),
+            _stepper(context, 'Teams per group (max)', _perGroup, 2, 12, (v) => setState(() => _perGroup = v)),
+            const SizedBox(height: 12),
+            GhostButton(label: 'Random seed', icon: Icons.shuffle_rounded, onPressed: _selected.isEmpty ? null : _randomSeed),
+            const SizedBox(height: 8),
+            Text([for (var g = 0; g < groups.length; g++) '${Tournament.groupName(g)}: ${groups[g].length}/$_perGroup'].join('  ·  '), style: context.tt.bodySmall),
+            if (_selected.isEmpty) Padding(padding: const EdgeInsets.only(top: 8), child: Text('Select teams above to place them.', style: context.tt.bodySmall)),
+            for (final id in _selected) ...[
+              const SizedBox(height: 12),
+              Text(nameOf(id), style: context.tt.titleSmall),
+              const SizedBox(height: 6),
+              Wrap(spacing: 8, runSpacing: 6, children: [
+                for (var g = 0; g < _groupCount; g++)
+                  ChoiceChip(
+                    label: Text(Tournament.groupName(g)),
+                    selected: _groupOf[id] == g,
+                    showCheckmark: false,
+                    onSelected: _groupOf[id] != g && groups[g].length >= _perGroup ? null : (_) => setState(() => _groupOf[id] = g),
+                  ),
+              ]),
+            ],
+          ],
+        ]),
+      ),
+    ];
   }
 
   Widget _dateField(String label, TextEditingController c) => PickerField(

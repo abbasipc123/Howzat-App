@@ -1,3 +1,4 @@
+import '../core/friendly_error.dart';
 import 'dart:io';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/foundation.dart';
@@ -218,8 +219,8 @@ class SyncRepository extends ChangeNotifier {
       ));
       return null;
     } catch (e) {
-      _set(SyncStatus(state: SyncState.error, lastSyncTime: _status.lastSyncTime, message: e.toString(), pendingCount: _status.pendingCount));
-      return e.toString();
+      _set(SyncStatus(state: SyncState.error, lastSyncTime: _status.lastSyncTime, message: friendlyError(e), pendingCount: _status.pendingCount));
+      return friendlyError(e);
     }
   }
 
@@ -260,6 +261,7 @@ class SyncRepository extends ChangeNotifier {
           'wicketsPerInnings': t.wicketsPerInnings,
           'juniorMatch': t.juniorMatch,
           'format': t.format,
+          'groups': t.groupMaps,
           'teams': t.teams.map((x) => {'id': x.id, 'name': x.name}).toList(),
           'fixtures': t.fixtures
               .map((f) => {
@@ -412,7 +414,7 @@ class SyncRepository extends ChangeNotifier {
           venue: (d['venue'] as String?) ?? '', startDate: (d['startDate'] as String?) ?? '', endDate: (d['endDate'] as String?) ?? '',
           ballsPerOver: i('ballsPerOver', 6), widePenaltyRuns: i('widePenaltyRuns', 1), noBallPenaltyRuns: i('noBallPenaltyRuns', 1),
           playersPerTeam: i('playersPerTeam', 11), lastBatterCanBatAlone: d['lastBatterCanBatAlone'] == true,
-          wicketsPerInnings: i('wicketsPerInnings', 0), juniorMatch: d['juniorMatch'] == true, format: (d['format'] as String?) ?? 'Round robin',
+          wicketsPerInnings: i('wicketsPerInnings', 0), juniorMatch: d['juniorMatch'] == true, format: (d['format'] as String?) ?? 'Round robin', groups: Tournament.groupsFrom(d['groups']),
         ));
       case EntityType.club:
         final name = d['name'];

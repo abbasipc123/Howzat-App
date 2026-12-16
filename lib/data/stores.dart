@@ -282,6 +282,9 @@ class TournamentStore {
     for (final tm in t.teams) {
       sb.write('team|${tm.id}|${_enc(tm.name)}\n');
     }
+    for (final g in t.groups) {
+      sb.write('group|${g.join(',')}\n');
+    }
     for (final f in t.fixtures) {
       sb.write('fixture|${f.number}|${f.teamAId}|${f.teamBId}|${f.matchId ?? '-'}|${f.stage}|${fl(f.noResult)}|${f.winnerOverride ?? '-'}|${_enc(f.scheduledDate)}|${_enc(f.scheduledTime)}|${_enc(f.venue)}\n');
     }
@@ -304,6 +307,7 @@ class TournamentStore {
       final teams = <TournamentTeam>[];
       final fixtures = <Fixture>[];
       final adj = <String, TableAdjustment>{};
+      final groups = <List<String>>[];
       String at(List<String> f, int i) => i < f.length ? _dec(f[i]) : '';
       for (final line in lines.skip(1)) {
         final f = line.split('|');
@@ -326,6 +330,8 @@ class TournamentStore {
             end = at(f, 3);
           case 'format':
             format = f.length > 1 ? _dec(f[1]) : 'Round robin';
+          case 'group':
+            groups.add(f[1].split(',').where((x) => x.isNotEmpty).toList());
           case 'team':
             teams.add(TournamentTeam(f[1], _dec(f[2])));
           case 'fixture':
@@ -351,7 +357,7 @@ class TournamentStore {
       return Tournament(
         id: id, name: name, overs: overs, freeHit: freeHit, teams: teams, fixtures: fixtures, adjustments: adj,
         venue: venue, startDate: start, endDate: end, ballsPerOver: bpo, widePenaltyRuns: wide, noBallPenaltyRuns: nb,
-        playersPerTeam: ppt, lastBatterCanBatAlone: lastAlone, wicketsPerInnings: wkts, juniorMatch: junior, format: format,
+        playersPerTeam: ppt, lastBatterCanBatAlone: lastAlone, wicketsPerInnings: wkts, juniorMatch: junior, format: format, groups: groups,
       );
     } catch (_) {
       return null;

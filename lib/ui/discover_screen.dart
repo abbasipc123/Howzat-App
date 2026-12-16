@@ -1,3 +1,4 @@
+import '../core/friendly_error.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
@@ -99,7 +100,7 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
       if (!mounted || _q.text.trim() != query.trim()) return;
       setState(() {
         _searching = false;
-        _searchError = e.toString();
+        _searchError = friendlyError(e);
       });
     }
   }
@@ -254,7 +255,7 @@ class _FutureList<T> extends StatelessWidget {
       future: future,
       builder: (c, snap) {
         if (snap.connectionState != ConnectionState.done) return const Center(child: CircularProgressIndicator());
-        if (snap.hasError) return EmptyState(icon: Icons.error_outline_rounded, title: 'Could not search', message: '${snap.error}');
+        if (snap.hasError) return EmptyState(icon: Icons.error_outline_rounded, title: 'Could not search', message: friendlyError(snap.error!));
         final l = snap.data ?? [];
         if (l.isEmpty) return EmptyState(icon: Icons.search_off_rounded, title: empty);
         return ListView.separated(
@@ -268,19 +269,26 @@ class _FutureList<T> extends StatelessWidget {
   }
 }
 
-class _LiveList extends StatelessWidget {
+class _LiveList extends StatefulWidget {
   const _LiveList({required this.dir});
   final dynamic dir;
   @override
+  State<_LiveList> createState() => _LiveListState();
+}
+
+class _LiveListState extends State<_LiveList> {
+  late final Stream<List<PublicMatch>> _stream = widget.dir.observeLive() as Stream<List<PublicMatch>>;
+
+  @override
   Widget build(BuildContext context) {
     return StreamBuilder<List<PublicMatch>>(
-      stream: dir.observeLive() as Stream<List<PublicMatch>>,
+      stream: _stream,
       builder: (c, snap) {
         if (snap.hasError) {
           return EmptyState(
             icon: Icons.error_outline_rounded,
             title: 'Could not load live matches',
-            message: '${snap.error}',
+            message: friendlyError(snap.error!),
           );
         }
         if (!snap.hasData) return const Center(child: CircularProgressIndicator());

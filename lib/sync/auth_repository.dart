@@ -30,7 +30,7 @@ class AuthRepository extends ChangeNotifier {
   AccountUser? _user;
   AccountUser? get currentUser => _user;
 
-  static const _unavailable = 'Firebase is not available. Check google-services.json / firebase_options.dart.';
+  static const _unavailable = 'Sign-in is not available in this version of the app.';
 
   AccountUser? _map(User? u) => u == null
       ? null

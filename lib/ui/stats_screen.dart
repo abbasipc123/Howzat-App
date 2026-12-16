@@ -1,3 +1,4 @@
+import '../core/friendly_error.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../core/theme/app_theme.dart';
@@ -31,7 +32,7 @@ class _StatsScreenState extends State<StatsScreen> {
       final list = await context.read<AppController>().publicDir.recentMatches();
       _publicInputs = [for (final m in list) if (m.session != null) MatchInput(m.session!, m.publishedAt, m.docId)];
     } catch (e) {
-      _error = 'Could not load public matches: $e';
+      _error = 'Could not load public matches. ${friendlyError(e)}';
     }
     if (mounted) setState(() => _loading = false);
   }

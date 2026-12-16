@@ -1,3 +1,4 @@
+import '../core/friendly_error.dart';
 import 'dart:async';
 import 'dart:io';
 import 'dart:math';
@@ -535,7 +536,7 @@ class AppController extends ChangeNotifier {
       myUsername = await publicDir.claimUsername(user.uid, wanted);
       usernameMessage = 'Username saved.';
     } catch (e) {
-      usernameMessage = e.toString().replaceFirst('Bad state: ', '').replaceFirst('Invalid argument(s): ', '');
+      usernameMessage = friendlyError(e);
     }
     notifyListeners();
   }
@@ -777,7 +778,7 @@ class AppController extends ChangeNotifier {
         id: t.id, name: t.name, overs: t.overs, freeHit: t.freeHit, teams: t.teams, fixtures: fixtures ?? t.fixtures,
         adjustments: adjustments ?? t.adjustments, venue: t.venue, startDate: t.startDate, endDate: t.endDate, ballsPerOver: t.ballsPerOver,
         widePenaltyRuns: t.widePenaltyRuns, noBallPenaltyRuns: t.noBallPenaltyRuns, playersPerTeam: t.playersPerTeam,
-        lastBatterCanBatAlone: t.lastBatterCanBatAlone, wicketsPerInnings: t.wicketsPerInnings, juniorMatch: t.juniorMatch, format: t.format,
+        lastBatterCanBatAlone: t.lastBatterCanBatAlone, wicketsPerInnings: t.wicketsPerInnings, juniorMatch: t.juniorMatch, format: t.format, groups: t.groups,
       );
 
   Fixture _fx(Fixture f, {String? matchId, bool? noResult, Object? winner = #keep}) => Fixture(
@@ -791,6 +792,7 @@ class AppController extends ChangeNotifier {
     required String name, required int overs, required bool freeHit, required List<String> teamIds, required String format,
     String venue = '', String startDate = '', String endDate = '', int ballsPerOver = 6, int widePenalty = 1, int noBallPenalty = 1,
     int playersPerTeam = 11, bool lastBatterCanBatAlone = false, int wickets = 0, bool junior = false,
+    List<List<String>> groups = const [],
   }) {
     final clean = name.trim();
     if (clean.isEmpty) return 'Tournament name cannot be blank.';
@@ -801,12 +803,21 @@ class AppController extends ChangeNotifier {
     if (endDate.isNotEmpty && DateTime.tryParse(endDate) == null) return 'End date must be in YYYY-MM-DD format.';
     if (startDate.isNotEmpty && endDate.isNotEmpty && endDate.compareTo(startDate) < 0) return 'End date cannot be before the start date.';
     if (format == 'Knockout' && teamIds.length.isOdd) return 'Knockout format currently requires an even number of teams.';
+    final grouped = groups.isNotEmpty;
+    if (grouped) {
+      final all = [for (final g in groups) ...g];
+      if (!format.endsWith('ound robin')) return 'Groups work with round robin formats only.';
+      if (groups.length < 2 || groups.length > Tournament.maxGroups) return 'Choose between 2 and ${Tournament.maxGroups} groups.';
+      if (groups.any((g) => g.length < 2)) return 'Every group needs at least 2 teams.';
+      if (all.length != teamIds.length || all.toSet().length != all.length || !teamIds.every(all.contains)) return 'Put every team in exactly one group.';
+    }
     final selected = teams.where((t) => teamIds.contains(t.id)).toList();
     List<(String, String)> pairs;
     try {
-      pairs = switch (format) {
+      pairs = grouped
+          ? _groupPairs(groups, format == 'Double round robin')
+          : switch (format) {
         'Knockout' => [for (var i = 0; i + 1 < teamIds.length; i += 2) (teamIds[i], teamIds[i + 1])],
-        'Custom fixtures' => [],
         'Double round robin' => FixtureGenerator.roundRobin(teamIds, true),
         _ => FixtureGenerator.roundRobin(teamIds, false),
       };
@@ -817,12 +828,30 @@ class AppController extends ChangeNotifier {
     _saveTournament(Tournament(
       id: id, name: clean, overs: overs, freeHit: freeHit,
       teams: selected.map((t) => TournamentTeam(t.id, t.name)).toList(),
-      fixtures: [for (var i = 0; i < pairs.length; i++) Fixture(number: i + 1, teamAId: pairs[i].$1, teamBId: pairs[i].$2)],
+      fixtures: [
+        for (var i = 0; i < pairs.length; i++)
+          Fixture(
+              number: i + 1,
+              teamAId: pairs[i].$1,
+              teamBId: pairs[i].$2,
+              stage: format == 'Knockout' ? TournamentLogic.knockoutStage(teamIds.length, i) : Stage.league),
+      ],
       venue: venue.trim(), startDate: startDate.trim(), endDate: endDate.trim(), ballsPerOver: ballsPerOver, widePenaltyRuns: widePenalty,
       noBallPenaltyRuns: noBallPenalty, playersPerTeam: playersPerTeam, lastBatterCanBatAlone: lastBatterCanBatAlone, wicketsPerInnings: wickets,
-      juniorMatch: junior, format: format,
+      juniorMatch: junior, format: format, groups: groups,
     ));
     return 'ok:$id';
+  }
+
+  /// Round robin inside each group, taking one match from each group in turn.
+  List<(String, String)> _groupPairs(List<List<String>> groups, bool twice) {
+    final lists = [for (final g in groups) FixtureGenerator.roundRobin(g, twice)];
+    final longest = lists.fold<int>(0, (a, l) => max(a, l.length));
+    return [
+      for (var i = 0; i < longest; i++)
+        for (final l in lists)
+          if (i < l.length) l[i],
+    ];
   }
 
   void deleteTournament(String id) {
@@ -858,16 +887,26 @@ class AppController extends ChangeNotifier {
     if (err != null) return err;
     if (number == null) {
       if (teamAId == teamBId || !t.teams.any((x) => x.id == teamAId) || !t.teams.any((x) => x.id == teamBId)) return 'Choose two different teams.';
+      if (t.hasGroups && t.groupOf(teamAId) != t.groupOf(teamBId)) return 'Choose two teams from the same group.';
       final next = t.fixtures.fold<int>(0, (a, f) => max(a, f.number)) + 1;
       addFixtures(tid, [Fixture(number: next, teamAId: teamAId, teamBId: teamBId, scheduledDate: d, scheduledTime: tm, venue: v)]);
     } else {
+      final old = t.fixtures.where((f) => f.number == number).firstOrNull;
+      if (old == null) return 'Fixture not found.';
+      final a = teamAId.isEmpty ? old.teamAId : teamAId, b = teamBId;
+      // A fixture that already has a match keeps its teams.
+      final changed = old.matchId == null && (a != old.teamAId || b != old.teamBId);
+      if (changed) {
+        if (a == b || !t.teams.any((x) => x.id == a) || !t.teams.any((x) => x.id == b)) return 'Choose two different teams.';
+        if (old.stage == Stage.league && t.hasGroups && t.groupOf(a) != t.groupOf(b)) return 'Choose two teams from the same group.';
+      }
       updateTournament(tid, (t) => _copy(t, fixtures: [
             for (final f in t.fixtures)
               f.number != number
                   ? f
                   : Fixture(
-                      number: f.number, teamAId: f.teamAId, teamBId: f.teamBId, matchId: f.matchId, stage: f.stage, noResult: f.noResult,
-                      winnerOverride: f.winnerOverride, scheduledDate: d, scheduledTime: tm, venue: v),
+                      number: f.number, teamAId: changed ? a : f.teamAId, teamBId: changed ? b : f.teamBId, matchId: f.matchId, stage: f.stage,
+                      noResult: f.noResult, winnerOverride: changed ? null : f.winnerOverride, scheduledDate: d, scheduledTime: tm, venue: v),
           ]));
     }
     return null;
@@ -1031,7 +1070,7 @@ class AppController extends ChangeNotifier {
       await job();
       accountMessage = ok;
     } catch (e) {
-      accountMessage = e.toString().replaceFirst('Exception: ', '').replaceFirst('Bad state: ', '');
+      accountMessage = e is _Readable ? e.message : friendlyError(e);
     }
     accountBusy = false;
     notifyListeners();
@@ -1063,7 +1102,13 @@ class AppController extends ChangeNotifier {
   Future<void> deleteAccount() => _run(() => auth.deleteAccount(), ok: 'Account deleted.');
   Future<void> syncNow() => _run(() async {
         final err = await sync.performSync();
-        if (err != null) throw Exception(err);
+        if (err != null) throw _Readable(err);
         refresh();
       }, ok: 'Sync completed successfully.');
+}
+
+/// An error whose message is already written for the person using the app.
+class _Readable implements Exception {
+  _Readable(this.message);
+  final String message;
 }

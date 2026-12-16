@@ -179,6 +179,7 @@ class PublicDirectory {
       'wicketsPerInnings': t.wicketsPerInnings,
       'juniorMatch': t.juniorMatch,
       'format': t.format,
+      'groups': t.groupMaps,
       'publishedAt': DateTime.now().millisecondsSinceEpoch,
     };
     _fire(db.collection(tournaments).doc(docId).set(data, SetOptions(merge: true)));
@@ -222,7 +223,7 @@ class PublicDirectory {
         fixtures: fixtures, adjustments: adj, venue: (d['venue'] as String?) ?? '', startDate: (d['startDate'] as String?) ?? '',
         endDate: (d['endDate'] as String?) ?? '', ballsPerOver: i('ballsPerOver', 6), widePenaltyRuns: i('widePenaltyRuns', 1),
         noBallPenaltyRuns: i('noBallPenaltyRuns', 1), playersPerTeam: i('playersPerTeam', 11), lastBatterCanBatAlone: d['lastBatterCanBatAlone'] == true,
-        wicketsPerInnings: i('wicketsPerInnings', 0), juniorMatch: d['juniorMatch'] == true, format: (d['format'] as String?) ?? 'Round robin',
+        wicketsPerInnings: i('wicketsPerInnings', 0), juniorMatch: d['juniorMatch'] == true, format: (d['format'] as String?) ?? 'Round robin', groups: Tournament.groupsFrom(d['groups']),
       );
     } catch (_) {
       return null;
@@ -283,9 +284,12 @@ class PublicDirectory {
   // ------------------------------------------------------------ search / observe
   Future<List<QueryDocumentSnapshot<Map<String, dynamic>>>> _searchDocs(CollectionReference<Map<String, dynamic>> c, String q, String lowerField) async {
     if (q.isEmpty) return (await c.orderBy('publishedAt', descending: true).limit(pageSize).get()).docs;
-    final byPrefix = (await c.where(lowerField, isGreaterThanOrEqualTo: q).where(lowerField, isLessThanOrEqualTo: SearchText.prefixEnd(q)).limit(pageSize).get()).docs;
     final first = SearchText.words(q).first;
-    final byWord = (await c.where('searchWords', arrayContains: first).limit(pageSize).get()).docs;
+    final results = await Future.wait([
+      c.where(lowerField, isGreaterThanOrEqualTo: q).where(lowerField, isLessThanOrEqualTo: SearchText.prefixEnd(q)).limit(pageSize).get(),
+      c.where('searchWords', arrayContains: first).limit(pageSize).get(),
+    ]);
+    final byPrefix = results[0].docs, byWord = results[1].docs;
     final seen = <String>{};
     return [...byPrefix, ...byWord].where((d) => seen.add(d.id)).toList();
   }
@@ -351,9 +355,12 @@ class PublicDirectory {
   Stream<List<PublicMatch>> observeLive() {
     final db = _db;
     if (db == null) return const Stream.empty();
-    // Keep the same bounded public live feed used by the original app.
-    return db.collection(matches).where('live', isEqualTo: true).limit(pageSize).snapshots().map(
-        (s) => s.docs.map((d) => PublicMatch.fromMap(d.id, d.data())).whereType<PublicMatch>().toList());
+    // Read by recency, not by the `live` flag: matches that were abandoned keep
+    // live=true for ever and would fill a limited query, hiding the real ones.
+    // A single-field filter and order, so no new Firestore index is needed.
+    final since = DateTime.now().millisecondsSinceEpoch - const Duration(hours: 6).inMilliseconds;
+    return db.collection(matches).where('publishedAt', isGreaterThan: since).orderBy('publishedAt', descending: true).limit(200).snapshots().map(
+        (s) => s.docs.map((d) => PublicMatch.fromMap(d.id, d.data())).whereType<PublicMatch>().where((m) => m.live).toList());
   }
 
   Stream<PublicMatch?> observeMatch(String docId) {

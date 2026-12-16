@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 import '../core/theme/app_theme.dart';
@@ -175,9 +176,9 @@ class _SetupScreenState extends State<SetupScreen> {
         _step(context, '3', 'Rules'),
         AppCard(
           child: Column(children: [
-            _stepper(context, 'Overs per innings', _overs, 1, 50, (v) => setState(() => _overs = v)),
+            _TypedStepper(label: 'Overs per innings', value: _overs, min: 1, max: 50, onChanged: (v) => setState(() => _overs = v)),
             const Divider(height: 22),
-            _stepper(context, 'Balls per over', _balls, 1, 12, (v) => setState(() => _balls = v)),
+            _TypedStepper(label: 'Balls per over', value: _balls, min: 1, max: 12, onChanged: (v) => setState(() => _balls = v)),
             const Divider(height: 22),
             SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('Free hit after no-ball'), value: _freeHit, onChanged: (v) => setState(() => _freeHit = v)),
             InkWell(
@@ -284,5 +285,73 @@ class _SetupScreenState extends State<SetupScreen> {
         IconButton.filledTonal(onPressed: v > min ? () => on(v - 1) : null, icon: const Icon(Icons.remove_rounded), visualDensity: VisualDensity.compact),
         SizedBox(width: 44, child: Text('$v', textAlign: TextAlign.center, style: context.tt.titleMedium)),
         IconButton.filledTonal(onPressed: v < max ? () => on(v + 1) : null, icon: const Icon(Icons.add_rounded), visualDensity: VisualDensity.compact),
+      ]);
+}
+
+/// A - / + stepper whose number can also be typed.
+class _TypedStepper extends StatefulWidget {
+  const _TypedStepper({required this.label, required this.value, required this.min, required this.max, required this.onChanged});
+  final String label;
+  final int value, min, max;
+  final ValueChanged<int> onChanged;
+  @override
+  State<_TypedStepper> createState() => _TypedStepperState();
+}
+
+class _TypedStepperState extends State<_TypedStepper> {
+  late final _text = TextEditingController(text: '${widget.value}');
+  final _focus = FocusNode();
+
+  @override
+  void initState() {
+    super.initState();
+    // Leaving the box empty or half typed puts the real value back.
+    _focus.addListener(() {
+      if (!_focus.hasFocus) _text.text = '${widget.value}';
+    });
+  }
+
+  @override
+  void dispose() {
+    _text.dispose();
+    _focus.dispose();
+    super.dispose();
+  }
+
+  void _step(int by) {
+    final v = widget.value + by;
+    _text.text = '$v';
+    widget.onChanged(v);
+  }
+
+  void _typed(String s) {
+    final n = int.tryParse(s);
+    if (n == null) return;
+    final v = n.clamp(widget.min, widget.max).toInt();
+    if (n > widget.max) {
+      _text.value = TextEditingValue(text: '$v', selection: TextSelection.collapsed(offset: '$v'.length));
+    }
+    widget.onChanged(v);
+  }
+
+  @override
+  Widget build(BuildContext context) => Row(children: [
+        Expanded(child: Text(widget.label, style: context.tt.bodyMedium)),
+        IconButton.filledTonal(onPressed: widget.value > widget.min ? () => _step(-1) : null, icon: const Icon(Icons.remove_rounded), visualDensity: VisualDensity.compact),
+        SizedBox(
+          width: 56,
+          child: TextField(
+            controller: _text,
+            focusNode: _focus,
+            keyboardType: TextInputType.number,
+            inputFormatters: [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(2)],
+            textAlign: TextAlign.center,
+            style: context.tt.titleMedium,
+            decoration: const InputDecoration(isDense: true, contentPadding: EdgeInsets.symmetric(vertical: 8)),
+            onTap: () => _text.selection = TextSelection(baseOffset: 0, extentOffset: _text.text.length),
+            onChanged: _typed,
+          ),
+        ),
+        IconButton.filledTonal(onPressed: widget.value < widget.max ? () => _step(1) : null, icon: const Icon(Icons.add_rounded), visualDensity: VisualDensity.compact),
       ]);
 }

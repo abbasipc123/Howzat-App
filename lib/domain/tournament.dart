@@ -58,6 +58,7 @@ class Tournament {
     this.wicketsPerInnings = 0,
     this.juniorMatch = false,
     this.format = 'Round robin',
+    this.groups = const [],
   });
   final String id, name;
   final int overs;
@@ -71,6 +72,22 @@ class Tournament {
   final int wicketsPerInnings;
   final bool juniorMatch;
   final String format;
+
+  /// Pools: the team ids in each group. Empty when the tournament has one table.
+  final List<List<String>> groups;
+
+  static const maxGroups = 4;
+  static String groupName(int i) => 'Group ${String.fromCharCode(65 + i)}';
+  bool get hasGroups => groups.length > 1;
+  int groupOf(String teamId) => groups.indexWhere((g) => g.contains(teamId));
+
+  /// Firestore cannot hold a list inside a list, so each group is wrapped in a map.
+  List<Map<String, dynamic>> get groupMaps => [for (final g in groups) {'teamIds': g}];
+  static List<List<String>> groupsFrom(Object? v) => [
+        if (v is List)
+          for (final g in v)
+            if (g is Map && g['teamIds'] is List) [for (final id in g['teamIds'] as List) '$id'],
+      ];
 }
 
 class Club {

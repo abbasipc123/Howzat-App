@@ -26,7 +26,7 @@ class _MatchesScreenState extends State<MatchesScreen> {
       _ => all,
     };
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Padding(padding: const EdgeInsets.fromLTRB(20, 16, 20, 4), child: Text('Matches', style: context.tt.headlineMedium)),
+      Padding(padding: const EdgeInsets.fromLTRB(20, 16, 20, 4), child: Text('My matches', style: context.tt.headlineMedium)),
       Padding(
         padding: const EdgeInsets.fromLTRB(20, 8, 20, 8),
         child: Row(children: [

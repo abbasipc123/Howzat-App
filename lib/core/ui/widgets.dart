@@ -366,7 +366,9 @@ class TableCard extends StatelessWidget {
     final light = !context.isDark;
     return Container(
       clipBehavior: Clip.antiAlias,
-      decoration: BoxDecoration(color: cs.surfaceContainerHighest, borderRadius: BorderRadius.circular(16), border: Border.all(color: cs.outline)),
+      decoration: BoxDecoration(color: cs.surfaceContainerHighest, borderRadius: BorderRadius.circular(16)),
+      // The outline is painted on top, so the header cannot cover its rounded corners.
+      foregroundDecoration: BoxDecoration(borderRadius: BorderRadius.circular(16), border: Border.all(color: cs.outline)),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Container(
           color: light ? const Color(0xFF3A3D42) : cs.surface,

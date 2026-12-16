@@ -615,11 +615,9 @@ class _ScoringScreenState extends State<ScoringScreen> {
         const SizedBox(height: 18),
         PrimaryButton(label: 'View scorecard', icon: Icons.table_chart_rounded, onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const MatchMoreScreen()))),
         const SizedBox(height: 8),
-        GhostButton(label: 'Share result as image', icon: Icons.image_rounded, onPressed: () => shareMatchCard(context, s)),
+        GhostButton(label: 'Share result', icon: Icons.ios_share_rounded, onPressed: () => shareMatchCard(context, s)),
         const SizedBox(height: 8),
         GhostButton(label: 'Share scorecard as PDF', icon: Icons.picture_as_pdf_rounded, onPressed: () => shareMatchPdf(context, s)),
-        const SizedBox(height: 8),
-        GhostButton(label: 'Share result text', icon: Icons.ios_share_rounded, onPressed: () => Share.share(ScorecardText.build(s))),
         const SizedBox(height: 8),
         TextButton.icon(
           onPressed: () {

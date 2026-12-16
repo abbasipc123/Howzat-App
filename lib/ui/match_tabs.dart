@@ -16,6 +16,7 @@ import '../domain/scoring.dart';
 import '../domain/session.dart';
 import '../state/app_controller.dart';
 import 'scorecard_screen.dart';
+import 'share_exports.dart';
 
 // =====================================================================================
 // Scaffold
@@ -289,7 +290,7 @@ class MatchSummaryPage extends StatelessWidget {
         if (s.currentState.bowlerId != null) _liveBowlerCard(context, s),
         LastTenStrip(session: s),
       ],
-      GhostButton(label: 'Share result', icon: Icons.ios_share_rounded, onPressed: () => Share.share(ScorecardText.build(s))),
+      GhostButton(label: 'Share result', icon: Icons.ios_share_rounded, onPressed: () => shareMatchCard(context, s)),
     ]);
   }
 

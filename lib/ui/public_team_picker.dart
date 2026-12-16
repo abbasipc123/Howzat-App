@@ -21,6 +21,9 @@ class PublicTeamSearch extends StatefulWidget {
 }
 
 class _PublicTeamSearchState extends State<PublicTeamSearch> {
+  /// Teams already downloaded, so typing can filter them at once.
+  static final Map<String, PublicTeam> _cache = {};
+  String _query = '';
   Timer? _debounce;
   List<PublicTeam> _results = [];
   bool _loading = true;
@@ -46,6 +49,9 @@ class _PublicTeamSearchState extends State<PublicTeamSearch> {
     String? error;
     try {
       results = await app.searchPublicTeams(q.trim());
+      for (final t in results) {
+        _cache[t.docId] = t;
+      }
     } catch (_) {
       error = 'Public teams could not be loaded. Check your connection.';
     }
@@ -61,20 +67,32 @@ class _PublicTeamSearchState extends State<PublicTeamSearch> {
   Widget build(BuildContext context) {
     final app = context.read<AppController>();
     if (!app.publicDir.available) return const SizedBox.shrink();
-    final shown = _results.where((t) => !widget.exclude.contains(AppController.importedTeamId(t))).toList();
+    // While the server is answering, show matches from what is already here.
+    final q = _query.trim().toLowerCase();
+    final source = _loading && q.isNotEmpty
+        ? _cache.values.where((t) => SearchText.matchesAllWords(t.name, q) || t.code.toLowerCase().contains(q))
+        : _results;
+    final shown = source.where((t) => !widget.exclude.contains(AppController.importedTeamId(t))).toList();
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       TextField(
         decoration: const InputDecoration(hintText: 'Search team name or ID', prefixIcon: Icon(Icons.search_rounded)),
         onChanged: (v) {
           widget.onQuery?.call(v);
           _debounce?.cancel();
-          _debounce = Timer(const Duration(milliseconds: 400), () => _search(v));
+          _request++; // drop any answer for the older text
+          setState(() {
+            _query = v;
+            _loading = true;
+            _error = null;
+          });
+          _debounce = Timer(const Duration(milliseconds: 200), () => _search(v));
         },
       ),
       const SizedBox(height: 10),
       Text('PUBLIC TEAMS', style: context.tt.labelSmall),
       const SizedBox(height: 8),
-      if (_loading) const Padding(padding: EdgeInsets.all(16), child: Center(child: CircularProgressIndicator())),
+      if (_loading) const LinearProgressIndicator(),
+      if (_loading) const SizedBox(height: 8),
       if (_error != null) Text(_error!, style: TextStyle(color: context.cs.error)),
       if (!_loading && _error == null && shown.isEmpty) Text('No public teams found.', style: context.tt.bodySmall),
       for (final t in shown)

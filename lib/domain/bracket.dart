@@ -41,14 +41,11 @@ String? fixtureScore(MatchSession? s, String teamName) {
 class BracketBuilder {
   static BracketView build(Tournament t, SessionOf sessionOf) {
     String nameOf(String id) => t.teams.where((x) => x.id == id).firstOrNull?.name ?? '?';
-    final table = TournamentLogic.standings(t, sessionOf).map((s) => s.teamId).toList();
-    const seeds = ['1st', '2nd', '3rd', '4th'];
-    String seed(String id) {
-      final i = table.indexOf(id);
-      return (i >= 0 && i < 4) ? seeds[i] : '';
-    }
+    final qualified = TournamentLogic.qualifiers(t, sessionOf);
+    final table = qualified.map((q) => q.$1).toList();
+    String seed(String id) => TournamentLogic.isKnockout(t) ? '' : qualified.where((q) => q.$1 == id).firstOrNull?.$2 ?? '';
 
-    BracketSlot seedSlot(int i) => i < table.length ? BracketSlot(table[i], nameOf(table[i]), seeds[i]) : const BracketSlot(null, null, 'TBD');
+    BracketSlot seedSlot(int i) => i < table.length ? BracketSlot(table[i], nameOf(table[i]), qualified[i].$2) : const BracketSlot(null, null, 'TBD');
 
     BracketMatch match(String title, Fixture? f, BracketSlot a, BracketSlot b) {
       if (f == null) return BracketMatch(title, null, a, b);
@@ -61,7 +58,19 @@ class BracketBuilder {
     Fixture? stage(String name) => t.fixtures.where((f) => f.stage == name).firstOrNull;
     final semi1 = stage(Stage.semi1), semi2 = stage(Stage.semi2), fin = stage(Stage.finalMatch);
     final rounds = <BracketRound>[];
-    if (table.length >= 4) {
+    if (TournamentLogic.isKnockout(t)) {
+      final stages = <String, List<Fixture>>{};
+      for (final f in [...t.fixtures]..sort((a, b) => a.number.compareTo(b.number))) {
+        final title = f.stage == Stage.semi1 || f.stage == Stage.semi2 ? 'Semi-finals' : (f.stage == Stage.league ? 'Matches' : f.stage);
+        stages.putIfAbsent(title, () => []).add(f);
+      }
+      for (final e in stages.entries) {
+        rounds.add(BracketRound(e.key, [
+          for (final f in e.value)
+            match('Match ${f.number}', f, BracketSlot(f.teamAId, nameOf(f.teamAId), ''), BracketSlot(f.teamBId, nameOf(f.teamBId), '')),
+        ]));
+      }
+    } else if (table.length >= 4) {
       rounds.add(BracketRound('Semi-finals', [
         match('Semi-final 1', semi1, seedSlot(0), seedSlot(3)),
         match('Semi-final 2', semi2, seedSlot(1), seedSlot(2)),

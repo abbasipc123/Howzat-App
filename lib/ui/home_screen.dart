@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../core/theme/app_theme.dart';
 import '../core/ui/widgets.dart';
+import '../domain/discover.dart';
 import '../domain/session.dart';
 import '../state/app_controller.dart';
 import 'match_card.dart';
@@ -10,7 +11,7 @@ import 'setup_screen.dart';
 import 'stats_screen.dart';
 import 'manual_entry_screen.dart';
 import 'clubs_screen.dart';
-import 'profile_screen.dart';
+import 'matches_screen.dart';
 import 'scoring_screen.dart';
 
 class HomeScreen extends StatelessWidget {
@@ -21,7 +22,6 @@ class HomeScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final app = context.watch<AppController>();
     final live = app.liveMatches;
-    final done = app.finishedMatches.take(5).toList();
     final cs = context.cs;
 
     return ListView(
@@ -45,7 +45,7 @@ class HomeScreen extends StatelessWidget {
           ),
           IconButton(
             tooltip: 'Search Discover',
-            onPressed: () => onNavigate(3),
+            onPressed: () => onNavigate(2),
             icon: const Icon(Icons.search_rounded),
             style: IconButton.styleFrom(
               backgroundColor: cs.surfaceContainer,
@@ -82,7 +82,7 @@ class HomeScreen extends StatelessWidget {
             (Icons.bar_chart_rounded, 'Stats', () => const StatsScreen()),
             (Icons.history_edu_rounded, 'Past scores', () => const ManualEntryScreen()),
             (Icons.shield_outlined, 'Clubs', () => const ClubsScreen()),
-            (Icons.person_outline_rounded, 'Profile', () => const ProfileScreen()),
+            (Icons.sports_cricket_outlined, 'Matches', _matchesPage),
           ])
             Expanded(
               child: Padding(
@@ -116,24 +116,22 @@ class HomeScreen extends StatelessWidget {
         ],
 
         if (live.isNotEmpty) ...[
-          SectionHeader('In progress', action: live.length > 1 ? 'View all' : null, onAction: () => onNavigate(1)),
+          SectionHeader('In progress', action: live.length > 1 ? 'View all' : null, onAction: () => Navigator.push(context, MaterialPageRoute(builder: (_) => _matchesPage()))),
           ...live.take(2).map((m) => Padding(
                 padding: const EdgeInsets.only(bottom: 12),
                 child: MatchCard(match: m, onTap: () => openMatch(context, m), onDelete: () => _delete(context, app, m.id)),
               )),
         ],
 
-        SectionHeader('Past scores', action: done.isEmpty ? null : 'View all', onAction: () => onNavigate(1)),
-        if (done.isEmpty && live.isEmpty)
-          const AppCard(child: EmptyState(icon: Icons.history_rounded, title: 'No matches yet', message: 'Finished matches will show up here.'))
-        else
-          ...done.map((m) => Padding(
-                padding: const EdgeInsets.only(bottom: 12),
-                child: MatchCard(match: m, onTap: () => openMatch(context, m), onDelete: () => _delete(context, app, m.id)),
-              )),
+        if (app.publicDir.available)
+          // Keyed by user so the feed restarts after signing in or out.
+          _LiveNow(key: ValueKey(app.auth.currentUser?.uid), onViewAll: () => onNavigate(2)),
       ],
     );
   }
+
+  /// The Matches screen opened as its own page, with a back button.
+  static Widget _matchesPage() => Scaffold(appBar: AppBar(), body: const SafeArea(top: false, child: MatchesScreen()));
 
   static Future<void> _delete(BuildContext context, AppController app, String id) async {
     if (await confirm(context, title: 'Delete this match?', message: 'This removes it from this phone and your synced account.', ok: 'Delete', danger: true)) {
@@ -142,3 +140,95 @@ class HomeScreen extends StatelessWidget {
   }
 }
 
+/// Up to five public matches being scored right now, swiped one at a time.
+class _LiveNow extends StatefulWidget {
+  const _LiveNow({super.key, required this.onViewAll});
+  final VoidCallback onViewAll;
+  @override
+  State<_LiveNow> createState() => _LiveNowState();
+}
+
+class _LiveNowState extends State<_LiveNow> {
+  static const _max = 5;
+  late final Stream<List<PublicMatch>> _stream = context.read<AppController>().publicDir.observeLive();
+  final _scroll = ScrollController();
+  int _page = 0;
+  double _width = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _scroll.addListener(() {
+      if (_width <= 0) return;
+      final page = (_scroll.offset / _width).round();
+      if (page != _page) setState(() => _page = page);
+    });
+  }
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return StreamBuilder<List<PublicMatch>>(
+      stream: _stream,
+      builder: (c, snap) {
+        final now = DateTime.now().millisecondsSinceEpoch;
+        final list = (snap.data ?? const <PublicMatch>[]).where((m) => m.isLiveNow(now)).take(_max).toList();
+        final page = list.isEmpty ? 0 : _page.clamp(0, list.length - 1).toInt();
+
+        final Widget body;
+        if (snap.hasError) {
+          body = const AppCard(child: EmptyState(icon: Icons.cloud_off_rounded, title: 'Could not load live matches'));
+        } else if (!snap.hasData) {
+          body = const Padding(padding: EdgeInsets.all(24), child: Center(child: CircularProgressIndicator()));
+        } else if (list.isEmpty) {
+          body = const AppCard(child: EmptyState(icon: Icons.sensors_off_rounded, title: 'No live matches right now', message: 'Matches appear here while someone is scoring.'));
+        } else {
+          body = Column(children: [
+            LayoutBuilder(builder: (c, box) {
+              _width = box.maxWidth;
+              return SingleChildScrollView(
+                controller: _scroll,
+                scrollDirection: Axis.horizontal,
+                physics: const PageScrollPhysics(),
+                child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  for (final m in list)
+                    SizedBox(
+                      key: ValueKey(m.docId),
+                      width: box.maxWidth,
+                      child: PublicMatchCard(match: m, live: true, style: PublicCardStyle.home),
+                    ),
+                ]),
+              );
+            }),
+            if (list.length > 1) ...[
+              const SizedBox(height: 10),
+              Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+                for (var i = 0; i < list.length; i++)
+                  AnimatedContainer(
+                    duration: const Duration(milliseconds: 200),
+                    margin: const EdgeInsets.symmetric(horizontal: 3),
+                    width: i == page ? 18 : 7,
+                    height: 7,
+                    decoration: BoxDecoration(
+                      color: i == page ? context.cs.primary : context.cs.outlineVariant,
+                      borderRadius: BorderRadius.circular(99),
+                    ),
+                  ),
+              ]),
+            ],
+          ]);
+        }
+
+        return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          SectionHeader('Live Now', action: list.isEmpty ? null : 'View all', onAction: widget.onViewAll),
+          body,
+        ]);
+      },
+    );
+  }
+}

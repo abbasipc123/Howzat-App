@@ -259,7 +259,10 @@ class MatchCardView extends StatelessWidget {
           SizedBox(width: 48, height: 48, child: Center(child: logo)),
           const SizedBox(width: 12),
           Expanded(child: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: tt.titleMedium?.copyWith(fontWeight: FontWeight.w700, color: c.text))),
-          if (score != null) ...[
+          if (score == 'Yet to bat') ...[
+            const SizedBox(width: 12),
+            Text('Yet to bat', style: tt.bodySmall?.copyWith(color: c.muted)),
+          ] else if (score != null) ...[
             const SizedBox(width: 12),
             Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
               Text(score, maxLines: 1, overflow: TextOverflow.ellipsis, style: tt.headlineSmall?.copyWith(fontWeight: winner ? FontWeight.w800 : FontWeight.w700, color: winner ? c.cs.primary : c.text)),
