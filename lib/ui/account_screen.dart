@@ -8,13 +8,69 @@ import '../sync/auth_repository.dart';
 import 'profile_screen.dart';
 import 'broadcast_customizer_screen.dart';
 
-class AccountScreen extends StatefulWidget {
+class AccountScreen extends StatelessWidget {
   const AccountScreen({super.key});
+
   @override
-  State<AccountScreen> createState() => _AccountScreenState();
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: const Text('Settings')),
+      body: ListView(padding: const EdgeInsets.fromLTRB(20, 8, 20, 60), children: [
+        AppCard(
+          onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ProfileScreen())),
+          child: Row(children: [
+            Icon(Icons.badge_outlined, color: context.cs.primary),
+            const SizedBox(width: 12),
+            Expanded(child: Text('Your profile (name & photo)', style: context.tt.titleSmall)),
+            Icon(Icons.chevron_right_rounded, color: context.cs.onSurfaceVariant),
+          ]),
+        ),
+        const SizedBox(height: 12),
+        AppCard(
+          onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const BroadcastCustomizerScreen())),
+          child: Row(children: [
+            Icon(Icons.palette_rounded, color: context.cs.primary),
+            const SizedBox(width: 12),
+            Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text('Scoreboard Presets & Customizer', style: context.tt.titleSmall),
+              const SizedBox(height: 2),
+              Text('Personalize your live broadcast graphics', style: context.tt.bodySmall),
+            ])),
+            Icon(Icons.chevron_right_rounded, color: context.cs.onSurfaceVariant),
+          ]),
+        ),
+        const SizedBox(height: 12),
+        AppCard(
+          onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const _AccountPage())),
+          child: Row(children: [
+            Icon(Icons.person_rounded, color: context.cs.primary),
+            const SizedBox(width: 12),
+            Expanded(child: Text('Account', style: context.tt.titleSmall)),
+            Icon(Icons.chevron_right_rounded, color: context.cs.onSurfaceVariant),
+          ]),
+        ),
+        const SizedBox(height: 12),
+        AppCard(
+          onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const _AppearancePage())),
+          child: Row(children: [
+            Icon(Icons.brightness_6_rounded, color: context.cs.primary),
+            const SizedBox(width: 12),
+            Expanded(child: Text('Appearance', style: context.tt.titleSmall)),
+            Icon(Icons.chevron_right_rounded, color: context.cs.onSurfaceVariant),
+          ]),
+        ),
+      ]),
+    );
+  }
 }
 
-class _AccountScreenState extends State<AccountScreen> {
+class _AccountPage extends StatefulWidget {
+  const _AccountPage();
+  @override
+  State<_AccountPage> createState() => _AccountPageState();
+}
+
+class _AccountPageState extends State<_AccountPage> {
   final _email = TextEditingController();
   final _pw = TextEditingController();
   bool _register = false;
@@ -25,37 +81,13 @@ class _AccountScreenState extends State<AccountScreen> {
     final app = context.watch<AppController>();
     final user = app.auth.currentUser;
     return Scaffold(
-      appBar: AppBar(title: const Text('Account & settings')),
+      appBar: AppBar(title: const Text('Account')),
       body: _body(context, app, user),
     );
   }
 
   Widget _body(BuildContext context, AppController app, AccountUser? user) {
     return ListView(padding: const EdgeInsets.fromLTRB(20, 8, 20, 60), children: [
-      AppCard(
-        onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ProfileScreen())),
-        child: Row(children: [
-          Icon(Icons.badge_outlined, color: context.cs.primary),
-          const SizedBox(width: 12),
-          Expanded(child: Text('Your profile (name & photo)', style: context.tt.titleSmall)),
-          Icon(Icons.chevron_right_rounded, color: context.cs.onSurfaceVariant),
-        ]),
-      ),
-      const SizedBox(height: 12),
-      AppCard(
-        onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const BroadcastCustomizerScreen())),
-        child: Row(children: [
-          Icon(Icons.palette_rounded, color: context.cs.primary),
-          const SizedBox(width: 12),
-          Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text('Scoreboard Presets & Customizer', style: context.tt.titleSmall),
-            const SizedBox(height: 2),
-            Text('Personalize your live broadcast graphics', style: context.tt.bodySmall),
-          ])),
-          Icon(Icons.chevron_right_rounded, color: context.cs.onSurfaceVariant),
-        ]),
-      ),
-      const SizedBox(height: 12),
       if (user == null) _signedOut(context, app) else _signedIn(context, app),
       if (app.accountMessage != null)
         Padding(
@@ -66,8 +98,6 @@ class _AccountScreenState extends State<AccountScreen> {
             child: Text(app.accountMessage!, style: context.tt.bodyMedium),
           ),
         ),
-      const SectionHeader('Appearance'),
-      const _Appearance(),
     ]);
   }
 
@@ -151,6 +181,17 @@ class _AccountScreenState extends State<AccountScreen> {
         child: Text('Delete account', style: TextStyle(color: context.cs.error)),
       ),
     ]);
+  }
+}
+
+class _AppearancePage extends StatelessWidget {
+  const _AppearancePage();
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: const Text('Appearance')),
+      body: ListView(padding: const EdgeInsets.fromLTRB(20, 8, 20, 60), children: const [_Appearance()]),
+    );
   }
 }
 
