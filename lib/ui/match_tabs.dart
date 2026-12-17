@@ -542,7 +542,7 @@ class LastTenStrip extends StatelessWidget {
     final box = Container(
       width: double.infinity,
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
-      decoration: BoxDecoration(color: cs.surfaceContainerHighest, borderRadius: BorderRadius.circular(16), border: Border.all(color: cs.outlineVariant)),
+      decoration: BoxDecoration(color: cs.surfaceContainerLow, borderRadius: BorderRadius.circular(16), border: Border.all(color: cs.outlineVariant)),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
           Text('LAST 10 DELIVERIES', style: context.tt.labelSmall?.copyWith(color: cs.primary)),
@@ -635,7 +635,7 @@ class _MatchScorecardPageState extends State<MatchScorecardPage> {
         WormCard(session: s, title: 'Run progression'),
       ],
       _InningsSwitcher(session: s, selected: shown, onSelected: (i) => setState(() => _selected = i), withScore: true),
-      InningsTables(rec: s.innings[shown]),
+      InningsTables(rec: s.innings[shown], showHeader: !widget.full),
     ]);
   }
 

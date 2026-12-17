@@ -22,6 +22,19 @@ class EditBallsScreen extends StatelessWidget {
     String bat(int id) => rec.setup.battingTeam.playerById(id)?.name ?? '?';
     String bowl(int id) => rec.setup.bowlingTeam.playerById(id)?.name ?? '?';
 
+    // Over.ball label for each delivery (e.g. 2.3 = 3rd ball of the 3rd over).
+    // Wides and no-balls take the slot of the ball that is still to be bowled.
+    final bpo = rec.state.rules.ballsPerOver;
+    final labels = <int, String>{};
+    var legal = 0;
+    for (var k = 0; k < rec.events.length; k++) {
+      final ev = rec.events[k];
+      if (ev is BallBowled) {
+        labels[k] = '${legal ~/ bpo}.${legal % bpo + 1}';
+        if (ev.delivery.extra.isLegalBall) legal++;
+      }
+    }
+
     return Scaffold(
       appBar: AppBar(title: Text('${rec.setup.battingTeam.name} deliveries')),
       body: rec.events.isEmpty
@@ -40,7 +53,7 @@ class EditBallsScreen extends StatelessWidget {
                 return AppCard(
                   padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
                   child: Row(children: [
-                    SizedBox(width: 30, child: Text('${i + 1}', style: context.tt.labelMedium)),
+                    SizedBox(width: 40, child: Text(labels[i] ?? '', style: context.tt.labelMedium)),
                     Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text(title, style: context.tt.titleSmall), Text(sub, style: context.tt.bodySmall)])),
                     if (editable) IconButton(icon: const Icon(Icons.edit_outlined), onPressed: () => _edit(context, app, i, (e as BallBowled).delivery)),
                     IconButton(

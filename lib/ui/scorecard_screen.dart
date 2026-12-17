@@ -90,8 +90,10 @@ class _Innings extends StatelessWidget {
 
 /// Batting, bowling and fall-of-wickets tables of one innings. Shared by every scorecard view.
 class InningsTables extends StatelessWidget {
-  const InningsTables({super.key, required this.rec});
+  const InningsTables({super.key, required this.rec, this.showHeader = true});
   final InningsRecord rec;
+  /// The team name and score card at the top (hidden where a header above already shows it).
+  final bool showHeader;
 
   @override
   Widget build(BuildContext context) {
@@ -104,13 +106,14 @@ class InningsTables extends StatelessWidget {
         SizedBox(width: w, child: Text(t, textAlign: align, style: style ?? tt.bodyMedium));
 
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      AppCard(
-        child: Row(children: [
-          Expanded(child: Text(rec.setup.battingTeam.name, style: tt.titleMedium)),
-          Text('${st.totalRuns}/${st.wickets}', style: tt.headlineSmall),
-          Text('  (${st.oversText} ov)', style: tt.bodySmall),
-        ]),
-      ),
+      if (showHeader)
+        AppCard(
+          child: Row(children: [
+            Expanded(child: Text(rec.setup.battingTeam.name, style: tt.titleMedium)),
+            Text('${st.totalRuns}/${st.wickets}', style: tt.headlineSmall),
+            Text('  (${st.oversText} ov)', style: tt.bodySmall),
+          ]),
+        ),
       const SectionHeader('Batting'),
       AppCard(
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),

@@ -16,49 +16,29 @@ class AccountScreen extends StatelessWidget {
     return Scaffold(
       appBar: AppBar(title: const Text('Settings')),
       body: ListView(padding: const EdgeInsets.fromLTRB(20, 8, 20, 60), children: [
-        AppCard(
-          onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ProfileScreen())),
-          child: Row(children: [
-            Icon(Icons.badge_outlined, color: context.cs.primary),
-            const SizedBox(width: 12),
-            Expanded(child: Text('Your profile (name & photo)', style: context.tt.titleSmall)),
-            Icon(Icons.chevron_right_rounded, color: context.cs.onSurfaceVariant),
-          ]),
-        ),
+        _tile(context, Icons.badge_outlined, 'Your profile (name & photo)', 'Edit how you appear to other scorers', const ProfileScreen()),
         const SizedBox(height: 12),
-        AppCard(
-          onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const BroadcastCustomizerScreen())),
-          child: Row(children: [
-            Icon(Icons.palette_rounded, color: context.cs.primary),
-            const SizedBox(width: 12),
-            Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text('Scoreboard Presets & Customizer', style: context.tt.titleSmall),
-              const SizedBox(height: 2),
-              Text('Personalize your live broadcast graphics', style: context.tt.bodySmall),
-            ])),
-            Icon(Icons.chevron_right_rounded, color: context.cs.onSurfaceVariant),
-          ]),
-        ),
+        _tile(context, Icons.person_rounded, 'Account', 'Sign in, sync and sharing', const _AccountPage()),
         const SizedBox(height: 12),
-        AppCard(
-          onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const _AccountPage())),
-          child: Row(children: [
-            Icon(Icons.person_rounded, color: context.cs.primary),
-            const SizedBox(width: 12),
-            Expanded(child: Text('Account', style: context.tt.titleSmall)),
-            Icon(Icons.chevron_right_rounded, color: context.cs.onSurfaceVariant),
-          ]),
-        ),
+        _tile(context, Icons.brightness_6_rounded, 'Appearance', 'Light or dark mode and accent colour', const _AppearancePage()),
         const SizedBox(height: 12),
-        AppCard(
-          onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const _AppearancePage())),
-          child: Row(children: [
-            Icon(Icons.brightness_6_rounded, color: context.cs.primary),
-            const SizedBox(width: 12),
-            Expanded(child: Text('Appearance', style: context.tt.titleSmall)),
-            Icon(Icons.chevron_right_rounded, color: context.cs.onSurfaceVariant),
-          ]),
-        ),
+        _tile(context, Icons.palette_rounded, 'Scoreboard Presets & Customizer', 'Personalize your live broadcast graphics', const BroadcastCustomizerScreen()),
+      ]),
+    );
+  }
+
+  Widget _tile(BuildContext context, IconData icon, String title, String subtitle, Widget page) {
+    return AppCard(
+      onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => page)),
+      child: Row(children: [
+        Icon(icon, color: context.cs.primary),
+        const SizedBox(width: 12),
+        Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(title, style: context.tt.titleSmall),
+          const SizedBox(height: 2),
+          Text(subtitle, style: context.tt.bodySmall),
+        ])),
+        Icon(Icons.chevron_right_rounded, color: context.cs.onSurfaceVariant),
       ]),
     );
   }
