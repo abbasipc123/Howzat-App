@@ -10,7 +10,10 @@ import 'scoring_screen.dart';
 /// Step 2: add players (quick teams), pick openers and the opening bowler.
 /// Used for the first innings and again at the innings break.
 class LineupScreen extends StatefulWidget {
-  const LineupScreen({super.key, required this.secondInnings});
+  const LineupScreen({super.key, required this.secondInnings, this.setupRoute});
+
+  /// The "New match" page, removed once the match starts so Back skips it.
+  final Route<dynamic>? setupRoute;
   final bool secondInnings;
   @override
   State<LineupScreen> createState() => _LineupScreenState();
@@ -57,7 +60,10 @@ class _LineupScreenState extends State<LineupScreen> {
     if (widget.secondInnings) {
       Navigator.pop(context);
     } else {
-      Navigator.pushReplacement(context, MaterialPageRoute(builder: (_) => const ScoringScreen()));
+      final navigator = Navigator.of(context);
+      navigator.pushReplacement(MaterialPageRoute(builder: (_) => const ScoringScreen()));
+      final setup = widget.setupRoute;
+      if (setup != null && setup.isActive) navigator.removeRoute(setup);
     }
   }
 

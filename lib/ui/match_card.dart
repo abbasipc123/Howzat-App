@@ -176,7 +176,11 @@ class MatchCardView extends StatelessWidget {
     this.onClick,
     this.onLongPress,
     this.footer,
+    this.showFooter = false,
   });
+
+  /// Draws [footer] under the teams (off by default).
+  final bool showFooter;
 
   final MatchCardStatus status;
   final String teamA, teamB;
@@ -312,7 +316,12 @@ class MatchCardView extends StatelessWidget {
             borderRadius: BorderRadius.circular(26),
             border: Border.all(color: c.border),
           ),
-          child: top,
+          child: showFooter && footer != null
+              ? Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                  top,
+                  Material(type: MaterialType.transparency, child: Padding(padding: const EdgeInsets.fromLTRB(12, 4, 12, 8), child: footer)),
+                ])
+              : top,
         ),
       ),
     );

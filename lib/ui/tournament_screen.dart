@@ -516,13 +516,14 @@ class _FixtureCard extends StatelessWidget {
 
     final VoidCallback? onClick = readOnly
         ? ((f.matchId != null && onOpenPublic != null) ? () => onOpenPublic!(f) : null)
-        : (s != null ? () => _play(context, app) : null);
+        : ((s != null || !f.noResult) ? () => _play(context, app) : null);
 
     Widget? footer;
     if (!readOnly && !plain) {
       footer = Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        if (venue.isNotEmpty) Text('Venue: $venue', style: context.tt.bodySmall),
         Row(children: [
-          TextButton(onPressed: () => editFixture(context, t, f), child: const Text('Edit')),
+          IconButton(tooltip: 'Edit date, time and venue', icon: const Icon(Icons.edit_calendar_outlined), onPressed: () => editFixture(context, t, f)),
           TextButton(
             onPressed: () async {
               if (f.noResult) {
@@ -581,6 +582,7 @@ class _FixtureCard extends StatelessWidget {
       onClick: onClick,
       washActive: readOnly ? true : null,
       footer: footer,
+      showFooter: footer != null,
     ));
   }
 

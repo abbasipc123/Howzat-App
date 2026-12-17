@@ -145,7 +145,8 @@ class _SetupScreenState extends State<SetupScreen> {
       setState(() => _error = err);
       return;
     }
-    Navigator.push(context, MaterialPageRoute(builder: (_) => const LineupScreen(secondInnings: false)));
+    final setupRoute = ModalRoute.of(context);
+    Navigator.push(context, MaterialPageRoute(builder: (_) => LineupScreen(secondInnings: false, setupRoute: setupRoute)));
   }
 
   @override
