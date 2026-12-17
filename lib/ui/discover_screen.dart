@@ -318,7 +318,7 @@ class _TeamTile extends StatelessWidget {
   final PublicTeam t;
   @override
   Widget build(BuildContext context) {
-    return AppCard(
+    return GlassCard(
       onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => PublicTeamScreen(team: t))),
       child: Row(children: [
         Avatar64(name: t.name, data: t.logoBase64, size: 48),
@@ -350,7 +350,7 @@ class _TournamentList extends StatelessWidget {
           separatorBuilder: (_, __) => const SizedBox(height: 10),
           itemBuilder: (_, i) {
             final t = l[i].$2;
-            return AppCard(
+            return GlassCard(
               onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => PublicTournamentScreen(tournament: t, ownerUid: l[i].$1))),
               child: Row(children: [
                 Icon(Icons.emoji_events_rounded, color: context.hz.gold),

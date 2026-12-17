@@ -31,7 +31,7 @@ class TournamentsScreen extends StatelessWidget {
                     final t = list[i];
                     final champ = TournamentLogic.champion(t, app.sessionOf);
                     final decided = t.fixtures.where((f) => TournamentLogic.isDecided(f, app.sessionOf(f))).length;
-                    return AppCard(
+                    return GlassCard(
                       onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => TournamentScreen(tournamentId: t.id))),
                       onLongPress: () async {
                         if (await confirm(context, title: 'Delete this tournament?', message: 'Matches already scored are kept.', ok: 'Delete', danger: true)) {

@@ -88,7 +88,7 @@ class _StatsScreenState extends State<StatsScreen> {
           if (_tab == 4)
             ...hall.map((h) => Padding(
                   padding: const EdgeInsets.only(bottom: 10),
-                  child: AppCard(
+                  child: GlassCard(
                     onTap: () => _open(players, h.playerKey),
                     child: Row(children: [
                       Icon(Icons.military_tech_rounded, color: context.hz.gold),
@@ -118,7 +118,7 @@ class _StatsScreenState extends State<StatsScreen> {
     };
     return Padding(
       padding: const EdgeInsets.only(bottom: 10),
-      child: AppCard(
+      child: GlassCard(
         onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => PlayerStatsScreen(player: p))),
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
         child: Row(children: [

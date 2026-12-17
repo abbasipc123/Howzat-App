@@ -279,7 +279,6 @@ class MatchCardView extends StatelessWidget {
 
     final top = Container(
       width: double.infinity,
-      decoration: BoxDecoration(gradient: matchCardWash(context, active: wash)),
       padding: EdgeInsets.symmetric(horizontal: 16, vertical: compact ? 10 : 14),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         header(),
@@ -304,18 +303,8 @@ class MatchCardView extends StatelessWidget {
       child: _Pressable(
         onTap: onClick,
         onLongPress: onLongPress,
-        child: Container(
-          clipBehavior: Clip.antiAlias,
-          decoration: BoxDecoration(
-            color: c.cardBase,
-            borderRadius: BorderRadius.circular(26),
-          ),
-          // Paint the outline above the gradient child so it remains visible
-          // continuously around every corner, including the right edge.
-          foregroundDecoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(26),
-            border: Border.all(color: c.border),
-          ),
+        child: GlassSurface(
+          radius: 26,
           child: showFooter && footer != null
               ? Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                   top,
@@ -339,17 +328,11 @@ class MatchStyleCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final c = _CardColors(context);
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
       child: _Pressable(
         onTap: onTap,
-        child: Container(
-          clipBehavior: Clip.antiAlias,
-          width: double.infinity,
-          decoration: BoxDecoration(color: c.cardBase, borderRadius: BorderRadius.circular(26), border: Border.all(color: c.border)),
-          child: Container(decoration: BoxDecoration(gradient: matchCardWash(context, active: active)), padding: EdgeInsets.all(padding), child: child),
-        ),
+        child: GlassSurface(radius: 26, child: Padding(padding: EdgeInsets.all(padding), child: child)),
       ),
     );
   }
