@@ -4,11 +4,16 @@ import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show RenderRepaintBoundary;
 import 'package:path_provider/path_provider.dart';
+import 'package:provider/provider.dart';
 import 'package:pdf/pdf.dart' as pdf;
 import 'package:pdf/widgets.dart' as pw;
 import 'package:share_plus/share_plus.dart';
 
 import '../domain/insights.dart';
+import '../domain/models.dart';
+import '../domain/scoring.dart';
+import '../state/app_controller.dart';
+import 'match_card.dart' show TeamLogoByName;
 import '../domain/scorecard_text.dart';
 import '../domain/session.dart';
 
@@ -44,17 +49,24 @@ Future<void> shareMatchPdf(BuildContext context, MatchSession session) async {
 /// Renders a branded match-result graphic off-screen, then shares the PNG.
 Future<void> shareMatchCard(BuildContext context, MatchSession session) async {
   final key = GlobalKey();
+  final app = context.read<AppController>();
   late final OverlayEntry entry;
   entry = OverlayEntry(builder: (_) => Positioned(
     left: -2000,
     top: 0,
     child: Material(
       color: Colors.transparent,
-      child: RepaintBoundary(key: key, child: SizedBox(width: 540, child: _MatchShareCard(session: session))),
+      child: ChangeNotifierProvider<AppController>.value(
+        value: app,
+        child: RepaintBoundary(key: key, child: SizedBox(width: 540, child: _MatchShareCard(session: session))),
+      ),
     ),
   ));
   try {
     Overlay.of(context, rootOverlay: true).insert(entry);
+    await WidgetsBinding.instance.endOfFrame;
+    // Give the team logos a moment to load before the picture is taken.
+    await Future<void>.delayed(const Duration(milliseconds: 800));
     await WidgetsBinding.instance.endOfFrame;
     final render = key.currentContext?.findRenderObject();
     if (render is! RenderRepaintBoundary) throw StateError('Could not render the match card.');
@@ -74,63 +86,146 @@ Future<void> shareMatchCard(BuildContext context, MatchSession session) async {
   }
 }
 
+const _gold = Color(0xFFF5C451);
+const _green = Color(0xFF3DDC84);
+const _muted = Color(0xFF9CA3AF);
+
+/// The app's dark glass panel (same tint, border and shadow as the Home screen cards).
+class _ShareGlass extends StatelessWidget {
+  const _ShareGlass({required this.child, this.padding = const EdgeInsets.all(20), this.border});
+  final Widget child;
+  final EdgeInsets padding;
+  final Color? border;
+
+  @override
+  Widget build(BuildContext context) {
+    final r = BorderRadius.circular(26);
+    return DecoratedBox(
+      decoration: BoxDecoration(borderRadius: r, boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.35), blurRadius: 24, spreadRadius: -4, offset: const Offset(0, 8))]),
+      child: ClipRRect(
+        borderRadius: r,
+        child: BackdropFilter(
+          filter: ui.ImageFilter.blur(sigmaX: 18, sigmaY: 18),
+          child: Container(
+            padding: padding,
+            decoration: BoxDecoration(
+              color: const Color(0xFF1C1C1E).withOpacity(0.68),
+              borderRadius: r,
+              border: Border.all(color: border ?? Colors.white.withOpacity(0.14), width: border == null ? 1 : 1.5),
+            ),
+            child: child,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class _MatchShareCard extends StatelessWidget {
   const _MatchShareCard({required this.session});
   final MatchSession session;
 
+  String _name(Team team, int id) => team.playerById(id)?.name ?? 'Player';
+
   @override
   Widget build(BuildContext context) {
     final award = ManOfTheMatch.compute(session);
+    final complete = session.status == MatchStatus.complete;
+    final badge = complete ? 'FINAL' : (session.status == MatchStatus.inningsBreak ? 'INNINGS BREAK' : 'LIVE');
+    final result = session.resultText() ?? (session.status == MatchStatus.inningsBreak ? 'Innings break' : 'Match in progress');
+    final overs = session.setup.rules.oversPerInnings;
     return DecoratedBox(
-      decoration: const BoxDecoration(
-        gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [Color(0xFF0B1712), Color(0xFF173326)]),
-      ),
+      // The app's dark background.
+      decoration: const BoxDecoration(gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Color(0xFF0D1208), Color(0xFF080B05), Color(0xFF050604)], stops: [0, 0.35, 1])),
       child: Padding(
-        padding: const EdgeInsets.all(34),
+        padding: const EdgeInsets.fromLTRB(35, 40, 35, 30),
         child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: const [
-            Text('HOWZAT', style: TextStyle(color: Color(0xFF3DDC84), fontSize: 25, fontWeight: FontWeight.w900, letterSpacing: 3)),
-            Text('MATCH RESULT', style: TextStyle(color: Color(0xFFF5C451), fontSize: 15, fontWeight: FontWeight.bold, letterSpacing: 1.5)),
+          Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+            const Text('HOWZAT', style: TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.w900, letterSpacing: 4.5)),
+            Text(badge, style: const TextStyle(color: _gold, fontSize: 15, fontWeight: FontWeight.bold)),
           ]),
-          const SizedBox(height: 24),
-          Text('${session.setup.teamA.name}  vs  ${session.setup.teamB.name}', textAlign: TextAlign.center, style: const TextStyle(color: Colors.white, fontSize: 29, fontWeight: FontWeight.w800)),
-          const SizedBox(height: 24),
-          for (final innings in session.innings)
-            Container(
-              margin: const EdgeInsets.only(bottom: 14),
-              padding: const EdgeInsets.all(22),
-              decoration: BoxDecoration(color: const Color(0xFF1B3025), borderRadius: BorderRadius.circular(18), border: Border.all(color: const Color(0xFF345441))),
-              child: Row(children: [
-                Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text(innings.setup.battingTeam.name, style: const TextStyle(color: Colors.white, fontSize: 21, fontWeight: FontWeight.bold)),
-                  const SizedBox(height: 5),
-                  Text('${innings.state.oversText} overs', style: const TextStyle(color: Color(0xFF9FB3A8), fontSize: 15)),
-                ])),
-                Text('${innings.state.totalRuns}/${innings.state.wickets}', style: const TextStyle(color: Colors.white, fontSize: 36, fontWeight: FontWeight.w900)),
-              ]),
-            ),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 23),
-            decoration: BoxDecoration(color: const Color(0xFF172A21), borderRadius: BorderRadius.circular(18), border: Border.all(color: const Color(0xFFF5C451), width: 1.5)),
-            child: Text(session.resultText() ?? (session.status.name == 'inningsBreak' ? 'Innings break' : 'Match in progress'), textAlign: TextAlign.center, style: const TextStyle(color: Color(0xFFF5C451), fontSize: 23, fontWeight: FontWeight.bold)),
+          const SizedBox(height: 14),
+          Text('${session.setup.teamA.name} vs ${session.setup.teamB.name}', style: const TextStyle(color: Colors.white, fontSize: 26, fontWeight: FontWeight.w800)),
+          const SizedBox(height: 4),
+          Text('$overs overs per side', style: const TextStyle(color: _muted, fontSize: 16)),
+          const SizedBox(height: 26),
+          for (final innings in session.innings) ...[
+            _inningsCard(innings, overs),
+            const SizedBox(height: 14),
+          ],
+          _ShareGlass(
+            border: _gold,
+            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 26),
+            child: Text(result, textAlign: TextAlign.center, style: const TextStyle(color: _gold, fontSize: 25, fontWeight: FontWeight.bold)),
           ),
           if (award != null) ...[
-            const SizedBox(height: 16),
-            Container(
-              padding: const EdgeInsets.all(20),
-              decoration: BoxDecoration(color: const Color(0xFF1B3025), borderRadius: BorderRadius.circular(18)),
+            const SizedBox(height: 14),
+            _ShareGlass(
+              border: _gold,
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                const Text('MAN OF THE MATCH', style: TextStyle(color: Color(0xFFF5C451), fontSize: 14, fontWeight: FontWeight.bold, letterSpacing: 1.5)),
-                const SizedBox(height: 8),
-                Text(award.playerName, style: const TextStyle(color: Colors.white, fontSize: 25, fontWeight: FontWeight.bold)),
-                Text([award.teamName, award.summary].where((e) => e.isNotEmpty).join(' · '), style: const TextStyle(color: Color(0xFF9FB3A8), fontSize: 15)),
+                const Text('MAN OF THE MATCH', style: TextStyle(color: _gold, fontSize: 13, fontWeight: FontWeight.bold, letterSpacing: 2.5)),
+                const SizedBox(height: 6),
+                Text(award.playerName, style: const TextStyle(color: Colors.white, fontSize: 27, fontWeight: FontWeight.bold)),
+                const SizedBox(height: 2),
+                Text([award.teamName, award.summary].where((e) => e.isNotEmpty).join('  ·  '), style: const TextStyle(color: _muted, fontSize: 16)),
               ]),
             ),
           ],
           const SizedBox(height: 28),
-          const Text('Scored with Howzat', textAlign: TextAlign.center, style: TextStyle(color: Color(0xFF9FB3A8), fontSize: 15)),
+          const Text('Scored with Howzat', textAlign: TextAlign.center, style: TextStyle(color: Colors.white, fontSize: 16)),
         ]),
       ),
+    );
+  }
+
+  Widget _inningsCard(InningsRecord innings, int overs) {
+    final st = innings.state;
+    final bat = innings.setup.battingTeam, bowl = innings.setup.bowlingTeam;
+    final batters = st.batterStats.values.toList()..sort((a, b) => b.runs.compareTo(a.runs));
+    final bowlers = st.bowlerStats.values.toList()
+      ..sort((a, b) => b.wickets != a.wickets ? b.wickets.compareTo(a.wickets) : a.runsConceded.compareTo(b.runsConceded));
+    final bpo = st.rules.ballsPerOver;
+
+    Widget line(String name, String value) => Padding(
+          padding: const EdgeInsets.only(bottom: 10),
+          child: Row(children: [
+            Expanded(child: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.w600))),
+            const SizedBox(width: 8),
+            Text(value, style: const TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.w600)),
+          ]),
+        );
+    Widget label(String t) => Padding(
+          padding: const EdgeInsets.only(bottom: 12),
+          child: Text(t, style: const TextStyle(color: _green, fontSize: 13, fontWeight: FontWeight.bold, letterSpacing: 2.5)),
+        );
+
+    return _ShareGlass(
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Row(children: [
+          TeamLogoByName(name: bat.name, size: 50),
+          const SizedBox(width: 14),
+          Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(bat.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontSize: 23, fontWeight: FontWeight.bold)),
+            const SizedBox(height: 3),
+            Text('${st.oversText} / $overs ov', style: const TextStyle(color: _muted, fontSize: 16)),
+          ])),
+          Text('${st.totalRuns}/${st.wickets}', style: const TextStyle(color: Colors.white, fontSize: 50, fontWeight: FontWeight.w700)),
+        ]),
+        const SizedBox(height: 16),
+        Container(height: 1, color: Colors.white.withOpacity(0.14)),
+        const SizedBox(height: 18),
+        Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            label('TOP BATTERS'),
+            for (final b in batters.take(3)) line(_name(bat, b.playerId), '${b.runs}${b.isOut ? '' : '*'} (${b.ballsFaced})'),
+          ])),
+          const SizedBox(width: 40),
+          Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            label('TOP BOWLERS'),
+            for (final b in bowlers.take(3)) line(_name(bowl, b.playerId), '${b.wickets}/${b.runsConceded} (${b.oversText(bpo)})'),
+          ])),
+        ]),
+      ]),
     );
   }
 }
