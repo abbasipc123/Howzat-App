@@ -1110,7 +1110,10 @@ class AppController extends ChangeNotifier {
   Future<void> signInGoogle() => _run(() async {
         _signingIn = true;
         try {
-          await auth.signInWithGoogle();
+          final user = await auth.signInWithGoogle();
+          // Use the Google account's name as the profile name, unless one was already chosen on this phone.
+          final googleName = user.displayName?.trim() ?? '';
+          if (profileName.isEmpty && googleName.isNotEmpty) saveProfileName(googleName);
           await _afterSignIn();
         } finally {
           _signingIn = false;
