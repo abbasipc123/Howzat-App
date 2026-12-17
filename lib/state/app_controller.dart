@@ -560,6 +560,13 @@ class AppController extends ChangeNotifier {
   void _onAuth() {
     _restartWatch();
     final uid = _uid;
+    if (uid == null) {
+      _autoSyncedFor = null;
+    } else if (!_signingIn && _autoSyncedFor != uid && sync.firestoreAvailable) {
+      // A login that was restored when the app opened: pull the account's data down as well.
+      _autoSyncedFor = uid;
+      sync.performSync().then((_) => refresh()).catchError((_) {});
+    }
     if (_invitesFor != uid) {
       _invitesFor = uid;
       _invitesSub?.cancel();
@@ -1077,23 +1084,49 @@ class AppController extends ChangeNotifier {
   }
 
   Future<void> signIn(String email, String pw) => _run(() async {
-        await auth.signIn(email.trim(), pw);
-        sync.queueAllLocalDataForSync();
-        shareEverything();
-        await refreshUsername();
+        _signingIn = true;
+        try {
+          await auth.signIn(email.trim(), pw);
+          await _afterSignIn();
+        } finally {
+          _signingIn = false;
+        }
       });
   Future<void> signUp(String email, String pw) => _run(() async {
-        await auth.signUp(email.trim(), pw);
-        sync.queueAllLocalDataForSync();
-        shareEverything();
-        await refreshUsername();
+        _signingIn = true;
+        try {
+          await auth.signUp(email.trim(), pw);
+          await _afterSignIn();
+        } finally {
+          _signingIn = false;
+        }
       });
   Future<void> signInGoogle() => _run(() async {
-        await auth.signInWithGoogle();
-        sync.queueAllLocalDataForSync();
-        shareEverything();
-        await refreshUsername();
+        _signingIn = true;
+        try {
+          await auth.signInWithGoogle();
+          await _afterSignIn();
+        } finally {
+          _signingIn = false;
+        }
       });
+
+  /// True while a sign-in button is running its own sync, so [_onAuth] does not start a second one.
+  bool _signingIn = false;
+  String? _autoSyncedFor;
+
+  /// Uploads what is on this phone, then downloads everything saved in the account
+  /// (matches, teams, tournaments, clubs, past scores, photos), so a returning user gets it all back.
+  Future<void> _afterSignIn() async {
+    _autoSyncedFor = _uid;
+    sync.queueAllLocalDataForSync();
+    shareEverything();
+    await refreshUsername();
+    final err = await sync.performSync();
+    refresh();
+    if (err != null) throw _Readable('Signed in, but your data could not be synced yet: $err');
+  }
+
   Future<void> signOut() => _run(() async {
         await auth.signOut();
         myUsername = null;
