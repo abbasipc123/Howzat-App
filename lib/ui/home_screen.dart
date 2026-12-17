@@ -1,3 +1,4 @@
+import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../core/theme/app_theme.dart';
@@ -58,11 +59,13 @@ class HomeScreen extends StatelessWidget {
         const SizedBox(height: 22),
 
         // hero
-        AppCard(
+        _Glass(
+          radius: 28,
+          child: AppCard(
           radius: 28,
           padding: const EdgeInsets.all(20),
-          color: cs.surfaceContainerLow,
-          borderColor: cs.outlineVariant,
+          color: Colors.transparent,
+          borderColor: Colors.transparent,
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text('Ready to\nscore a match?', style: context.tt.headlineMedium?.copyWith(height: 1.1)),
             const SizedBox(height: 8),
@@ -74,7 +77,7 @@ class HomeScreen extends StatelessWidget {
               onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const SetupScreen())),
             ),
           ]),
-        ),
+        )),
 
         const SizedBox(height: 16),
         Row(children: [
@@ -87,11 +90,13 @@ class HomeScreen extends StatelessWidget {
             Expanded(
               child: Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 4),
-                child: AppCard(
+                child: _Glass(child: AppCard(
+                  color: Colors.transparent,
+                  borderColor: Colors.transparent,
                   padding: const EdgeInsets.symmetric(vertical: 14),
                   onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => page())),
                   child: Column(children: [Icon(icon, color: cs.primary), const SizedBox(height: 6), Text(label, style: context.tt.labelMedium?.copyWith(color: cs.onSurface))]),
-                ),
+                )),
               ),
             ),
         ]),
@@ -137,6 +142,40 @@ class HomeScreen extends StatelessWidget {
     if (await confirm(context, title: 'Delete this match?', message: 'This removes it from this phone and your synced account.', ok: 'Delete', danger: true)) {
       app.deleteMatch(id);
     }
+  }
+}
+
+/// Same glass background as the dock.
+class _Glass extends StatelessWidget {
+  const _Glass({required this.child, this.radius = 20});
+  final Widget child;
+  final double radius;
+
+  @override
+  Widget build(BuildContext context) {
+    final dark = context.isDark;
+    final on = dark ? Colors.white : context.cs.onSurface;
+    final r = BorderRadius.circular(radius);
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        borderRadius: r,
+        boxShadow: [BoxShadow(color: Colors.black.withOpacity(dark ? 0.35 : 0.10), blurRadius: 24, spreadRadius: -4, offset: const Offset(0, 8))],
+      ),
+      child: ClipRRect(
+        borderRadius: r,
+        child: BackdropFilter(
+          filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              color: (dark ? const Color(0xFF1C1C1E) : Colors.white).withOpacity(dark ? 0.68 : 0.74),
+              borderRadius: r,
+              border: Border.all(color: on.withOpacity(0.14)),
+            ),
+            child: child,
+          ),
+        ),
+      ),
+    );
   }
 }
 
@@ -186,7 +225,13 @@ class _LiveNowState extends State<_LiveNow> {
         } else if (!snap.hasData) {
           body = const Padding(padding: EdgeInsets.all(24), child: Center(child: CircularProgressIndicator()));
         } else if (list.isEmpty) {
-          body = const AppCard(child: EmptyState(icon: Icons.sensors_off_rounded, title: 'No live matches right now', message: 'Matches appear here while someone is scoring.'));
+          body = const _Glass(
+            child: AppCard(
+              color: Colors.transparent,
+              borderColor: Colors.transparent,
+              child: EmptyState(icon: Icons.sensors_off_rounded, title: 'No live matches right now', message: 'Matches appear here while someone is scoring.'),
+            ),
+          );
         } else {
           body = Column(children: [
             LayoutBuilder(builder: (c, box) {
