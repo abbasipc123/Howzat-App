@@ -503,7 +503,17 @@ object OverlayRenderer {
         if (card == null) return
         val top = pad + title * 1.6f
         val headerH = h * 0.075f
-        val rowH = if (prefs?.scorecardCompactRows == true) h * 0.053f else h * 0.067f
+        val rows = card.batting.take(11)
+        // Rows stop above the "Yet to bat" line, or above the footer when everyone has batted.
+        val hasYetToBat = prefs?.showYetToBat != false && card.yetToBat.isNotEmpty()
+        val bottom = when {
+            hasYetToBat -> h - pad * 0.6f - h * 0.065f - h * 0.03f
+            prefs?.showCardFooter != false -> h - pad * 0.6f - h * 0.05f
+            else -> h - pad * 0.5f
+        }
+        // Normal row height, shrunk only when all 11 batters need to fit (so the last one is not cut off).
+        val baseRowH = if (prefs?.scorecardCompactRows == true) h * 0.053f else h * 0.067f
+        val rowH = minOf(baseRowH, (bottom - top - headerH) / rows.size.coerceAtLeast(1))
         val headerColor = prefs?.scorecardHeaderColor ?: 0xFFE9EBF0.toInt()
         val nameX = pad
         val dismissalX = w * 0.34f
@@ -518,7 +528,6 @@ object OverlayRenderer {
         canvas.drawRect(0f, top, w.toFloat(), top + headerH, header)
         drawTableHeader(canvas, listOf("BATTER", "DISMISSAL", "R", "B", "4s", "6s", "SR"), xs, top + headerH * 0.70f, small,
             listOf(false, false, true, true, true, true, true))
-        val rows = card.batting.take(10)
         rows.forEachIndexed { i, r ->
             val y = top + headerH + i * rowH
             if (r.notOut) {
@@ -556,7 +565,7 @@ object OverlayRenderer {
         if (card == null) return
         val top = pad + title * 1.6f
         val headerH = h * 0.075f
-        val bowlers = card.bowling.take(10)
+        val bowlers = card.bowling.take(11)
         val rowH = if (prefs?.scorecardCompactRows == true) minOf(h * 0.065f, (h * 0.86f - top - headerH) / bowlers.size.coerceAtLeast(1)) else minOf(h * 0.082f, (h * 0.86f - top - headerH) / bowlers.size.coerceAtLeast(1))
         val headerColor = prefs?.scorecardHeaderColor ?: 0xFFE9EBF0.toInt()
         // Right edge of each number column. ECON is the widest, so it gets the last slot to itself.
