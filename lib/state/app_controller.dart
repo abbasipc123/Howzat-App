@@ -251,7 +251,13 @@ class AppController extends ChangeNotifier {
     final a = savedA?.name ?? nameA.trim();
     final b = savedB?.name ?? nameB.trim();
     if (a.isEmpty || b.isEmpty) return 'Choose or name both teams.';
-    if (a.toLowerCase() == b.toLowerCase()) return 'The two teams must be different.';
+    // Teams are told apart by id / team code, not by name, so different teams with the same name can
+    // play each other. Public teams are imported with their code, so this covers them too.
+    // Only two typed-in (quick) teams have nothing but a name to compare.
+    final sameTeam = (savedA != null && savedB != null)
+        ? (savedA.id == savedB.id || (savedA.code.isNotEmpty && savedA.code == savedB.code))
+        : (savedA == null && savedB == null) && a.toLowerCase() == b.toLowerCase();
+    if (sameTeam) return 'The two teams must be different.';
     if (overs < 1 || overs > 50) return 'Overs per innings must be between 1 and 50.';
     if (ballsPerOver < 1 || ballsPerOver > 12) return 'Balls per over must be between 1 and 12.';
     if (widePenalty < 0 || widePenalty > 10 || noBallPenalty < 0 || noBallPenalty > 10) return 'Wide and no-ball penalties must be between 0 and 10.';
