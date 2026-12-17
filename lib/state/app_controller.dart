@@ -984,7 +984,7 @@ class AppController extends ChangeNotifier {
       savedA: a, savedB: b, nameA: nameOf(f.teamAId), nameB: nameOf(f.teamBId), overs: t.overs, ballsPerOver: t.ballsPerOver,
       widePenalty: t.widePenaltyRuns, noBallPenalty: t.noBallPenaltyRuns, playersPerTeam: t.playersPerTeam, freeHit: t.freeHit,
       lastBatterCanBatAlone: t.lastBatterCanBatAlone, maxWickets: t.wicketsPerInnings > 0 ? t.wicketsPerInnings : null, teamBFirst: teamBBatsFirst,
-      details: MatchDetails(venue: t.venue, type: MatchType.tournament, tournamentName: t.name),
+      details: MatchDetails(venue: f.venue.trim().isNotEmpty ? f.venue : t.venue, type: MatchType.tournament, tournamentName: t.name),
     );
     if (err == null) {
       _startingTournament = tid;
