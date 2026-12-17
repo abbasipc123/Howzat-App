@@ -1,5 +1,5 @@
 import 'dart:io';
-import 'dart:ui' show FontFeature;
+import 'dart:ui' show FontFeature, ImageFilter;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../theme/app_theme.dart';
@@ -23,6 +23,64 @@ class AppBackground extends StatelessWidget {
       child: child,
     );
   }
+}
+
+/// Frosted-glass surface — same look as the "Ready to score a match?" panel on Home.
+class GlassSurface extends StatelessWidget {
+  const GlassSurface({super.key, required this.child, this.radius = 20});
+  final Widget child;
+  final double radius;
+
+  @override
+  Widget build(BuildContext context) {
+    final dark = context.isDark;
+    final on = dark ? Colors.white : context.cs.onSurface;
+    final r = BorderRadius.circular(radius);
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        borderRadius: r,
+        boxShadow: [BoxShadow(color: Colors.black.withOpacity(dark ? 0.35 : 0.10), blurRadius: 24, spreadRadius: -4, offset: const Offset(0, 8))],
+      ),
+      child: ClipRRect(
+        borderRadius: r,
+        child: BackdropFilter(
+          filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              color: (dark ? const Color(0xFF1C1C1E) : Colors.white).withOpacity(dark ? 0.68 : 0.74),
+              borderRadius: r,
+              border: Border.all(color: on.withOpacity(0.14)),
+            ),
+            child: child,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// A tappable list entry on a [GlassSurface]. Drop-in replacement for [AppCard].
+class GlassCard extends StatelessWidget {
+  const GlassCard({super.key, required this.child, this.padding = const EdgeInsets.all(16), this.onTap, this.onLongPress, this.radius = 20});
+  final Widget child;
+  final EdgeInsetsGeometry padding;
+  final VoidCallback? onTap;
+  final VoidCallback? onLongPress;
+  final double radius;
+
+  @override
+  Widget build(BuildContext context) => GlassSurface(
+        radius: radius,
+        child: AppCard(
+          radius: radius,
+          padding: padding,
+          onTap: onTap,
+          onLongPress: onLongPress,
+          color: Colors.transparent,
+          borderColor: Colors.transparent,
+          child: child,
+        ),
+      );
 }
 
 /// Soft card with hairline border. Tappable when [onTap] is set.
