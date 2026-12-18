@@ -44,14 +44,17 @@ class HomeScreen extends StatelessWidget {
               Text('Score every ball.', style: context.tt.bodySmall),
             ]),
           ),
-          IconButton(
-            tooltip: 'Search Discover',
-            onPressed: () => onNavigate(2),
-            icon: const Icon(Icons.search_rounded),
-            style: IconButton.styleFrom(
-              backgroundColor: cs.surfaceContainer,
-              foregroundColor: cs.onSurface,
-              fixedSize: const Size(42, 42),
+          _Glass(
+            radius: 21,
+            child: IconButton(
+              tooltip: 'Search Discover',
+              onPressed: () => onNavigate(2),
+              icon: const Icon(Icons.search_rounded),
+              style: IconButton.styleFrom(
+                backgroundColor: Colors.transparent,
+                foregroundColor: cs.onSurface,
+                fixedSize: const Size(42, 42),
+              ),
             ),
           ),
           const SizedBox(width: 52), // room for the profile button

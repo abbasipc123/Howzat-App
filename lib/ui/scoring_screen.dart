@@ -402,11 +402,14 @@ class _ScoringScreenState extends State<ScoringScreen> {
       context: context,
       isScrollControlled: true,
       builder: (c) => StatefulBuilder(builder: (c, set) {
-        return DraggableScrollableSheet(
-          expand: false,
-          initialChildSize: 0.75,
-          maxChildSize: 0.95,
-          builder: (c, sc) => ListView(controller: sc, padding: const EdgeInsets.fromLTRB(20, 0, 20, 30), children: [
+        // As tall as its content (not a tall draggable sheet), so the wicket types sit at the
+        // bottom of the screen, within reach of the thumb. It scrolls only if it gets very tall.
+        return SafeArea(
+          child: ConstrainedBox(
+            constraints: BoxConstraints(maxHeight: MediaQuery.of(c).size.height * 0.9),
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.fromLTRB(20, 4, 20, 20),
+              child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             Text('How was the batter out?', style: c.tt.titleLarge),
             const SizedBox(height: 14),
             Wrap(spacing: 8, runSpacing: 8, children: [
@@ -460,7 +463,9 @@ class _ScoringScreenState extends State<ScoringScreen> {
                 onPressed: () => Navigator.pop(c, buildDelivery(_mode, runs ?? 0, wicket: sel, outBatterId: outId, strikerId: st.strikerId!, fielderId: fielder)),
               ),
             ],
-          ]),
+              ]),
+            ),
+          ),
         );
       }),
     );
