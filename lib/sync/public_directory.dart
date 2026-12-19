@@ -335,17 +335,15 @@ class PublicDirectory {
     }
   }
 
-  /// One public team by its short id (code), or null when no shared team has it.
+  /// The public team with this short id (code), or null when no shared team has it. If several shared
+  /// copies carry the same id, one that has a logo is preferred. Throws when the lookup itself fails.
   Future<PublicTeam?> getTeamByCode(String code) async {
     final c = ShortId.normalize(code);
     if (c.isEmpty) return null;
-    try {
-      final s = await _need().collection(teams).where('code', isEqualTo: c).limit(1).get();
-      if (s.docs.isEmpty) return null;
-      return PublicTeam.fromMap(s.docs.first.id, s.docs.first.data());
-    } catch (_) {
-      return null;
-    }
+    final s = await _need().collection(teams).where('code', isEqualTo: c).limit(10).get();
+    final list = s.docs.map((d) => PublicTeam.fromMap(d.id, d.data())).whereType<PublicTeam>().toList();
+    if (list.isEmpty) return null;
+    return list.where((t) => t.logoBase64 != null).firstOrNull ?? list.first;
   }
 
   /// Public players matching a name or a player id: (team, player name, player id).
