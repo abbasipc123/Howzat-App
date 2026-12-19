@@ -424,6 +424,30 @@ class MatchSummaryPage extends StatelessWidget {
     );
   }
 
+  // Column widths for the batter / bowler figures: four narrow columns and one wider (SR / Eco).
+  static const _figW = 34.0, _figWide = 46.0;
+
+  Widget _figLabels(BuildContext context, List<String> labels) => Padding(
+        padding: const EdgeInsets.only(bottom: 4),
+        child: Row(children: [
+          const Spacer(),
+          for (final (i, l) in labels.indexed)
+            SizedBox(
+              width: i == labels.length - 1 ? _figWide : _figW,
+              child: Text(l, textAlign: TextAlign.center, style: context.tt.labelLarge?.copyWith(color: context.cs.onSurface, fontWeight: FontWeight.w500)),
+            ),
+        ]),
+      );
+
+  /// [strong] is the column shown in the normal text colour (runs / wickets); the rest stay grey.
+  List<Widget> _figCells(BuildContext context, List<String> values, {int? strong}) => [
+        for (final (i, v) in values.indexed)
+          SizedBox(
+            width: i == values.length - 1 ? _figWide : _figW,
+            child: Text(v, textAlign: TextAlign.center, style: context.tt.titleSmall?.copyWith(color: i == strong ? context.cs.onSurface : context.cs.onSurfaceVariant)),
+          ),
+      ];
+
   Widget _atTheCrease(BuildContext context, MatchSession s) {
     final rec = s.currentInnings;
     final st = rec.state;
@@ -440,10 +464,7 @@ class MatchSummaryPage extends StatelessWidget {
           const SizedBox(width: 10),
           Expanded(child: Text(name, style: context.tt.titleSmall?.copyWith(
             fontWeight: onStrike ? FontWeight.w800 : FontWeight.w600), overflow: TextOverflow.ellipsis)),
-          Text('${stats.runs}', style: context.tt.titleMedium),
-          Text(' (${stats.ballsFaced})', style: context.tt.bodySmall),
-          SizedBox(width: 74, child: Text('${stats.fours}×4  ${stats.sixes}×6',
-            textAlign: TextAlign.right, style: context.tt.bodySmall)),
+          ..._figCells(context, ['${stats.runs}', '${stats.ballsFaced}', '${stats.fours}', '${stats.sixes}', stats.strikeRate.toStringAsFixed(1)], strong: 0),
         ]),
       );
     }
@@ -451,6 +472,7 @@ class MatchSummaryPage extends StatelessWidget {
     return AppCard(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
       child: Column(children: [
+        _figLabels(context, const ['R', 'B', '4s', '6s', 'SR']),
         batter(st.strikerId, true),
         if (st.strikerId != null && st.nonStrikerId != null) const Divider(height: 1),
         batter(st.nonStrikerId, false),
@@ -468,13 +490,14 @@ class MatchSummaryPage extends StatelessWidget {
     final name = rec.setup.bowlingTeam.playerById(id)?.name ?? '?';
     return AppCard(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-      child: Row(children: [
-        Icon(Icons.sports_baseball_rounded, size: 18, color: context.cs.onSurfaceVariant),
-        const SizedBox(width: 10),
-        Expanded(child: Text(name, style: context.tt.titleSmall, overflow: TextOverflow.ellipsis)),
-        Text('${b.oversText(st.rules.ballsPerOver)}-${b.maidens}-${b.runsConceded}-${b.wickets}', style: context.tt.titleSmall),
-        const SizedBox(width: 10),
-        Text('ECO ${b.economy(st.rules.ballsPerOver).toStringAsFixed(1)}', style: context.tt.bodySmall),
+      child: Column(children: [
+        _figLabels(context, const ['O', 'M', 'R', 'W', 'Eco']),
+        Row(children: [
+          Icon(Icons.sports_baseball_rounded, size: 18, color: context.cs.onSurfaceVariant),
+          const SizedBox(width: 10),
+          Expanded(child: Text(name, style: context.tt.titleSmall, overflow: TextOverflow.ellipsis)),
+          ..._figCells(context, [b.oversText(st.rules.ballsPerOver), '${b.maidens}', '${b.runsConceded}', '${b.wickets}', b.economy(st.rules.ballsPerOver).toStringAsFixed(1)], strong: 3),
+        ]),
       ]),
     );
   }
