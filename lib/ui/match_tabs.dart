@@ -15,6 +15,7 @@ import '../domain/scorecard_text.dart';
 import '../domain/scoring.dart';
 import '../domain/session.dart';
 import '../state/app_controller.dart';
+import 'match_card.dart' show TeamLogoByName;
 import 'scorecard_screen.dart';
 import 'share_exports.dart';
 
@@ -92,12 +93,8 @@ class _Page extends StatelessWidget {
       );
 }
 
-File? _logoFor(BuildContext context, String teamName) {
-  final app = context.read<AppController>();
-  return app.teams.where((t) => t.name == teamName).map((t) => app.images.teamLogo(t.id)).firstOrNull;
-}
-
-Widget _teamAvatar(BuildContext context, String name, double size) => TeamAvatar(name: name, size: size, logo: _logoFor(context, name));
+/// A team's logo, found by the team's id (code), never by its name.
+Widget _teamAvatar(BuildContext context, String name, String code, double size) => TeamLogoByName(name: name, code: code, size: size);
 
 String _ordinalInnings(int index) => '${index + 1}${index == 0 ? 'st' : index == 1 ? 'nd' : 'th'} innings';
 
@@ -304,7 +301,7 @@ class MatchSummaryPage extends StatelessWidget {
         Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, crossAxisAlignment: CrossAxisAlignment.center, children: [
           Expanded(
             child: Row(children: [
-              _teamAvatar(context, s.innings[i].setup.battingTeam.name, 34),
+              _teamAvatar(context, s.innings[i].setup.battingTeam.name, s.innings[i].setup.battingTeam.code, 34),
               const SizedBox(width: 10),
               Expanded(
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -360,7 +357,7 @@ class MatchSummaryPage extends StatelessWidget {
       borderColor: context.cs.outlineVariant,
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Row(children: [
-          _teamAvatar(context, rec.setup.battingTeam.name, 30),
+          _teamAvatar(context, rec.setup.battingTeam.name, rec.setup.battingTeam.code, 30),
           const SizedBox(width: 10),
           Expanded(child: Text('${rec.setup.battingTeam.name} batting', style: context.tt.titleSmall)),
           Pill(s.innings.length == 1 ? '1ST INNINGS' : '2ND INNINGS'),
@@ -652,7 +649,7 @@ class _MatchScorecardPageState extends State<MatchScorecardPage> {
           Padding(
             padding: const EdgeInsets.only(bottom: 8),
             child: Row(children: [
-              _teamAvatar(context, rec.setup.battingTeam.name, 34),
+              _teamAvatar(context, rec.setup.battingTeam.name, rec.setup.battingTeam.code, 34),
               const SizedBox(width: 10),
               Expanded(child: Text(rec.setup.battingTeam.name, style: context.tt.titleMedium, maxLines: 1, overflow: TextOverflow.ellipsis)),
               Text('${rec.state.totalRuns}/${rec.state.wickets}', style: context.tt.headlineSmall),
@@ -1298,9 +1295,9 @@ class _MatchHeadToHeadPageState extends State<MatchHeadToHeadPage> {
     }
     final cs = context.cs;
     final colorB = context.hz.success;
-    Widget team(String name, int wins, Color c) => Expanded(
+    Widget team(String name, String code, int wins, Color c) => Expanded(
           child: Column(children: [
-            _teamAvatar(context, name, 58),
+            _teamAvatar(context, name, code, 58),
             const SizedBox(height: 8),
             Text(name, textAlign: TextAlign.center, maxLines: 2, overflow: TextOverflow.ellipsis, style: context.tt.titleSmall),
             const SizedBox(height: 2),
@@ -1341,7 +1338,7 @@ class _MatchHeadToHeadPageState extends State<MatchHeadToHeadPage> {
           ]),
           const SizedBox(height: 18),
           Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
-            team(aName, t.winsA, cs.primary),
+            team(aName, s.setup.teamA.code.isNotEmpty ? s.setup.teamA.code : m.teamACode, t.winsA, cs.primary),
             Container(
               width: 38,
               height: 38,
@@ -1349,7 +1346,7 @@ class _MatchHeadToHeadPageState extends State<MatchHeadToHeadPage> {
               decoration: BoxDecoration(color: cs.surfaceContainerHigh, shape: BoxShape.circle),
               child: Text('VS', style: context.tt.labelMedium?.copyWith(fontWeight: FontWeight.w800)),
             ),
-            team(bName, t.winsB, colorB),
+            team(bName, s.setup.teamB.code.isNotEmpty ? s.setup.teamB.code : m.teamBCode, t.winsB, colorB),
           ]),
           const SizedBox(height: 18),
           Text('MATCH OUTCOMES', style: context.tt.labelSmall),

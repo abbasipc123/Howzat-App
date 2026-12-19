@@ -7,6 +7,7 @@ import '../domain/models.dart';
 import '../domain/scorecard_text.dart';
 import '../domain/scoring.dart';
 import '../domain/session.dart';
+import 'match_card.dart' show TeamLogoByName;
 import '../state/app_controller.dart';
 import 'lineup_screen.dart';
 import 'share_exports.dart';
@@ -237,7 +238,7 @@ class _ScoringScreenState extends State<ScoringScreen> {
       borderColor: cs.outlineVariant,
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Row(children: [
-          TeamAvatar(name: rec.setup.battingTeam.name, size: 30, logo: app.teams.where((t) => t.name == rec.setup.battingTeam.name).map((t) => app.images.teamLogo(t.id)).firstOrNull),
+          TeamLogoByName(name: rec.setup.battingTeam.name, code: rec.setup.battingTeam.code, size: 30),
           const SizedBox(width: 10),
           Expanded(child: Text('${rec.setup.battingTeam.name} batting', style: context.tt.titleSmall)),
           Pill(s.innings.length == 1 ? '1ST INNINGS' : '2ND INNINGS'),
