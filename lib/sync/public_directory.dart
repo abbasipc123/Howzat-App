@@ -335,6 +335,48 @@ class PublicDirectory {
     }
   }
 
+  /// One public team by its short id (code), or null when no shared team has it.
+  Future<PublicTeam?> getTeamByCode(String code) async {
+    final c = ShortId.normalize(code);
+    if (c.isEmpty) return null;
+    try {
+      final s = await _need().collection(teams).where('code', isEqualTo: c).limit(1).get();
+      if (s.docs.isEmpty) return null;
+      return PublicTeam.fromMap(s.docs.first.id, s.docs.first.data());
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Public players matching a name or a player id: (team, player name, player id).
+  Future<List<(PublicTeam, String, String)>> searchPlayers(String query) async {
+    final q = SearchText.normalize(query);
+    if (q.isEmpty) return const [];
+    final db = _need();
+    final sources = <PublicTeam>[];
+    if (ShortId.looksLikeId(query)) {
+      try {
+        final s = await db.collection(teams).where('playerCodes', arrayContains: ShortId.normalize(query)).limit(pageSize).get();
+        sources.addAll(s.docs.map((d) => PublicTeam.fromMap(d.id, d.data())).whereType<PublicTeam>());
+      } catch (_) {}
+    }
+    final byName = await searchTeams(query);
+    final recent = await searchTeams('');
+    sources.addAll([...byName, ...recent]);
+    final out = <(PublicTeam, String, String)>[];
+    final seen = <String>{};
+    final upper = ShortId.looksLikeId(query) ? ShortId.normalize(query) : '';
+    for (final team in sources) {
+      for (var i = 0; i < team.players.length; i++) {
+        final name = team.players[i];
+        final code = i < team.playerCodes.length ? team.playerCodes[i] : '';
+        final byCode = code.isNotEmpty && upper.isNotEmpty && code.toUpperCase() == upper;
+        if ((SearchText.matchesAllWords(name, q) || byCode) && seen.add('${team.docId}|${name.toLowerCase()}')) out.add((team, name, code));
+      }
+    }
+    return out;
+  }
+
   /// A team's public matches: by short id (survives renames) plus by name (older matches).
   Future<List<PublicMatch>> matchesOfTeam(String teamName, String teamCode) async {
     final byName = await searchMatches(teamName);
