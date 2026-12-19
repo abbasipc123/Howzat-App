@@ -7,6 +7,7 @@ import '../core/ui/widgets.dart';
 import '../data/stores.dart';
 import '../domain/discover.dart';
 import '../domain/match_details.dart';
+import '../domain/models.dart' show Team;
 import '../domain/session.dart';
 import '../state/app_controller.dart';
 import 'discover_screen.dart';
@@ -63,6 +64,14 @@ String matchSituationText(MatchSession session) {
 String? matchScoreText(MatchSession? session, String teamName) {
   if (session == null) return null;
   final hit = session.innings.where((i) => i.setup.battingTeam.name.toLowerCase() == teamName.toLowerCase()).lastOrNull;
+  return hit == null ? null : '${hit.state.totalRuns}/${hit.state.wickets} (${hit.state.oversText})';
+}
+
+/// "130/5 (18.2)" for the innings a given team batted, matched by the team's id in the match
+/// (not its name, so two teams with the same name keep their own scores).
+String? matchScoreTextFor(MatchSession? session, Team team) {
+  if (session == null) return null;
+  final hit = session.innings.where((i) => i.setup.battingTeam.id == team.id).lastOrNull;
   return hit == null ? null : '${hit.state.totalRuns}/${hit.state.wickets} (${hit.state.oversText})';
 }
 
@@ -353,7 +362,11 @@ class TeamLogoByName extends StatefulWidget {
   /// Public logos already looked up, keyed by team id (or lower-case name when there is no id).
   /// A null value means "none found".
   static final Map<String, String?> _shared = {};
+  static final Map<String, int> _checkedAt = {};
   static final Map<String, Future<void>> _pending = {};
+
+  /// A team found without a logo is looked up again after this long, in case it added one.
+  static const _retryMs = 2 * 60 * 1000;
 
   String get _key => code.trim().isNotEmpty ? 'id:${code.trim().toUpperCase()}' : 'name:${name.toLowerCase()}';
 
@@ -387,19 +400,31 @@ class _TeamLogoByNameState extends State<TeamLogoByName> {
   void _resolve() {
     final key = widget._key;
     final hasCode = widget.code.trim().isNotEmpty;
-    if ((!hasCode && widget.name.trim().isEmpty) || _local() != null || TeamLogoByName._shared.containsKey(key)) return;
+    if (!hasCode && widget.name.trim().isEmpty) return;
+    if (_local() != null) return;
+    final now = DateTime.now().millisecondsSinceEpoch;
+    // Keep a logo that was found; look again later for teams that had none (or whose lookup failed).
+    if (TeamLogoByName._shared[key] != null) return;
+    final last = TeamLogoByName._checkedAt[key];
+    if (last != null && now - last < TeamLogoByName._retryMs) return;
     final dir = context.read<AppController>().publicDir;
     final future = TeamLogoByName._pending[key] ??= (() async {
-      String? logo;
       try {
+        String? logo;
         if (hasCode) {
           logo = (await dir.getTeamByCode(widget.code))?.logoBase64;
         } else {
           final found = await dir.searchTeams(widget.name);
           logo = found.where((t) => t.name.toLowerCase() == widget.name.toLowerCase() && t.logoBase64 != null).firstOrNull?.logoBase64;
         }
-      } catch (_) {}
-      TeamLogoByName._shared[key] = logo;
+        TeamLogoByName._shared[key] = logo;
+        TeamLogoByName._checkedAt[key] = DateTime.now().millisecondsSinceEpoch;
+      } catch (_) {
+        // A failed lookup is not remembered as "no logo"; it is tried again after a short wait.
+        TeamLogoByName._checkedAt[key] = DateTime.now().millisecondsSinceEpoch;
+      } finally {
+        TeamLogoByName._pending.remove(key);
+      }
     })();
     future.then((_) {
       if (mounted) setState(() {});
@@ -410,6 +435,9 @@ class _TeamLogoByNameState extends State<TeamLogoByName> {
   Widget build(BuildContext context) {
     final local = _local();
     if (local != null) return TeamAvatar(name: widget.name, logo: local, size: widget.size);
+    if (!TeamLogoByName._shared.containsKey(widget._key)) WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && !TeamLogoByName._pending.containsKey(widget._key)) _resolve();
+    });
     final shared = TeamLogoByName._shared[widget._key];
     if (shared != null) return Avatar64(name: widget.name, data: shared, size: widget.size);
     return TeamAvatar(name: widget.name, size: widget.size);
@@ -571,19 +599,6 @@ enum PublicCardStyle {
   home,
 }
 
-/// The team id of [teamName] in a public match, read from its scorecard ('' when it has none).
-String _codeOf(PublicMatch match, String teamName) {
-  final setup = match.session?.setup;
-  if (setup != null) {
-    for (final t in [setup.teamA, setup.teamB]) {
-      if (t.name.toLowerCase() == teamName.toLowerCase() && t.code.isNotEmpty) return t.code;
-    }
-  }
-  if (teamName == match.teamA) return match.teamACode;
-  if (teamName == match.teamB) return match.teamBCode;
-  return '';
-}
-
 class PublicMatchCard extends StatelessWidget {
   const PublicMatchCard({
     super.key,
@@ -612,7 +627,13 @@ class PublicMatchCard extends StatelessWidget {
     final where = MatchDetails(venue: details.venue, type: details.type, tournamentName: details.tournamentName).summary;
     final open = onTap ?? () => Navigator.push(context, MaterialPageRoute(builder: (_) => PublicMatchScreen(docId: match.docId)));
 
-    String? score(String team) => matchScoreText(session, team) ?? (live ? 'Yet to bat' : null);
+    // With a scorecard, the two teams come straight from it in batting order, so everything below
+    // (name, logo, score, winner) belongs to one team even when both teams share a name.
+    final setup = session?.setup;
+    final tA = setup?.firstBattingTeam, tB = setup?.secondBattingTeam;
+    final nameA = tA?.name ?? match.teamA, nameB = tB?.name ?? match.teamB;
+    final codeA = tA != null ? tA.code : match.teamACode, codeB = tB != null ? tB.code : match.teamBCode;
+    String? score(Team? t) => (t == null ? null : matchScoreTextFor(session, t)) ?? (live ? 'Yet to bat' : null);
 
     if (style == PublicCardStyle.home) {
       final (date, time) = matchDateAndTime(details.startMillis);
@@ -620,16 +641,15 @@ class PublicMatchCard extends StatelessWidget {
       return MatchCardView(
         status: live ? MatchCardStatus.live : MatchCardStatus.upcoming,
         statusLabel: live ? 'Live' : 'Upcoming',
-        teamA: match.teamA,
-        teamB: match.teamB,
-        logoA: TeamLogoByName(name: match.teamA, code: _codeOf(match, match.teamA)),
-        logoB: TeamLogoByName(name: match.teamB, code: _codeOf(match, match.teamB)),
+        teamA: nameA,
+        teamB: nameB,
+        logoA: TeamLogoByName(name: nameA, code: codeA),
+        logoB: TeamLogoByName(name: nameB, code: codeB),
         dateText: date,
         timeText: time,
         formatText: matchFormatLabel(session?.setup.rules.oversPerInnings),
-        subtitleA: live ? score(match.teamA) : null,
-        subtitleB: live ? score(match.teamB) : null,
-        firstBattingTeamName: session?.setup.firstBattingTeam.name,
+        subtitleA: live ? score(tA) : null,
+        subtitleB: live ? score(tB) : null,
         resultText: result.isEmpty ? null : result,
         compact: true,
         hasResumeScoring: onResume != null,
@@ -675,18 +695,17 @@ class PublicMatchCard extends StatelessWidget {
     return MatchCardView(
       status: showLiveBadge ? MatchCardStatus.live : MatchCardStatus.completed,
       statusLabel: !showStatus ? '' : (showLiveBadge ? 'Live' : 'Completed'),
-      teamA: match.teamA,
-      teamB: match.teamB,
-      logoA: TeamLogoByName(name: match.teamA, code: _codeOf(match, match.teamA)),
-      logoB: TeamLogoByName(name: match.teamB, code: _codeOf(match, match.teamB)),
+      teamA: nameA,
+      teamB: nameB,
+      logoA: TeamLogoByName(name: nameA, code: codeA),
+      logoB: TeamLogoByName(name: nameB, code: codeB),
       dateText: date,
       timeText: time,
       formatText: matchFormatLabel(session?.setup.rules.oversPerInnings),
-      subtitleA: score(match.teamA),
-      subtitleB: score(match.teamB),
-      firstBattingTeamName: session?.setup.firstBattingTeam.name,
-      winnerA: winnerId != null && winnerId == session?.setup.teamA.id,
-      winnerB: winnerId != null && winnerId == session?.setup.teamB.id,
+      subtitleA: score(tA),
+      subtitleB: score(tB),
+      winnerA: winnerId != null && tA != null && winnerId == tA.id,
+      winnerB: winnerId != null && tB != null && winnerId == tB.id,
       resultText: resultText,
       compact: true,
       onClick: open,

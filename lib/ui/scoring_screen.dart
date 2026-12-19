@@ -8,6 +8,7 @@ import '../domain/scorecard_text.dart';
 import '../domain/scoring.dart';
 import '../domain/session.dart';
 import 'match_card.dart' show TeamLogoByName;
+import 'match_tabs.dart' show figureHeaderRow, figureCells;
 import '../state/app_controller.dart';
 import 'lineup_screen.dart';
 import 'share_exports.dart';
@@ -256,10 +257,10 @@ class _ScoringScreenState extends State<ScoringScreen> {
         ]),
         const SizedBox(height: 12),
         Wrap(spacing: 8, runSpacing: 6, children: [
-          Pill('CRR ${st.runRate.toStringAsFixed(2)}', color: cs.onSurfaceVariant),
+          if (s.innings.length == 1) Pill('CRR ${st.runRate.toStringAsFixed(2)}', color: cs.onSurfaceVariant),
           if (target != null) Pill('TARGET $target', color: cs.primary),
           if (need != null && need > 0) Pill('NEED $need FROM $ballsLeft', color: context.hz.gold),
-          if (rrr != null) Pill('RRR ${rrr.toStringAsFixed(2)}', color: cs.onSurfaceVariant),
+          if (rrr != null && s.innings.length == 1) Pill('RRR ${rrr.toStringAsFixed(2)}', color: cs.onSurfaceVariant),
         ]),
       ]),
     );
@@ -276,16 +277,14 @@ class _ScoringScreenState extends State<ScoringScreen> {
           Icon(onStrike ? Icons.sports_cricket : Icons.circle_outlined, size: 16, color: onStrike ? context.cs.primary : context.cs.onSurfaceVariant),
           const SizedBox(width: 10),
           Expanded(child: Text(nm(rec.setup.battingTeam, id), style: context.tt.titleSmall?.copyWith(fontWeight: onStrike ? FontWeight.w800 : FontWeight.w600), overflow: TextOverflow.ellipsis)),
-          Text('${b.runs}', style: context.tt.titleMedium),
-          Text(' (${b.ballsFaced})', style: context.tt.bodySmall),
-          SizedBox(width: 74, child: Text('${b.fours}×4  ${b.sixes}×6', textAlign: TextAlign.right, style: context.tt.bodySmall)),
+          ...figureCells(context, ['${b.runs}', '${b.ballsFaced}', '${b.fours}', '${b.sixes}', b.strikeRate.toStringAsFixed(1)], strong: 0),
         ]),
       );
     }
 
     return AppCard(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-      child: Column(children: [row(st.strikerId, true), if (st.strikerId != null && st.nonStrikerId != null) const Divider(height: 1), row(st.nonStrikerId, false)]),
+      child: Column(children: [figureHeaderRow(context, 'Batters', const ['R', 'B', '4s', '6s', 'SR']), row(st.strikerId, true), if (st.strikerId != null && st.nonStrikerId != null) const Divider(height: 1), row(st.nonStrikerId, false)]),
     );
   }
 
@@ -295,13 +294,14 @@ class _ScoringScreenState extends State<ScoringScreen> {
     final name = rec.setup.bowlingTeam.playerById(st.bowlerId!)?.name ?? '?';
     return AppCard(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-      child: Row(children: [
-        Icon(Icons.sports_baseball_rounded, size: 18, color: context.cs.onSurfaceVariant),
-        const SizedBox(width: 10),
-        Expanded(child: Text(name, style: context.tt.titleSmall, overflow: TextOverflow.ellipsis)),
-        Text('${b.oversText(st.rules.ballsPerOver)}-${b.maidens}-${b.runsConceded}-${b.wickets}', style: context.tt.titleSmall),
-        const SizedBox(width: 10),
-        Text('ECO ${b.economy(st.rules.ballsPerOver).toStringAsFixed(1)}', style: context.tt.bodySmall),
+      child: Column(children: [
+        figureHeaderRow(context, 'Bowler', const ['O', 'M', 'R', 'W', 'Eco']),
+        Row(children: [
+          Icon(Icons.sports_baseball_rounded, size: 18, color: context.cs.onSurfaceVariant),
+          const SizedBox(width: 10),
+          Expanded(child: Text(name, style: context.tt.titleSmall, overflow: TextOverflow.ellipsis)),
+          ...figureCells(context, [b.oversText(st.rules.ballsPerOver), '${b.maidens}', '${b.runsConceded}', '${b.wickets}', b.economy(st.rules.ballsPerOver).toStringAsFixed(1)], strong: 3),
+        ]),
       ]),
     );
   }
