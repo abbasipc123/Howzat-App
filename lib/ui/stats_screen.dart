@@ -3,9 +3,11 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../core/theme/app_theme.dart';
 import '../core/ui/widgets.dart';
+import '../domain/discover.dart';
 import '../domain/stats.dart';
 import '../state/app_controller.dart';
 import 'profile_widgets.dart';
+import 'public_player_screen.dart';
 
 class StatsScreen extends StatefulWidget {
   const StatsScreen({super.key, this.clubName, this.clubTeams});
@@ -106,7 +108,41 @@ class _StatsScreenState extends State<StatsScreen> {
 
   void _open(List<PlayerStats> all, String key) {
     final p = all.where((x) => x.key == key).firstOrNull;
-    if (p != null) Navigator.push(context, MaterialPageRoute(builder: (_) => PlayerStatsScreen(player: p)));
+    if (p != null) _openPlayer(p);
+  }
+
+  /// My matches keeps the personal stats page; the Public tab opens the public player profile
+  /// (the same screen as from a public team).
+  void _openPlayer(PlayerStats p) {
+    if (_public) {
+      _openPublicProfile(p);
+    } else {
+      Navigator.push(context, MaterialPageRoute(builder: (_) => PlayerStatsScreen(player: p)));
+    }
+  }
+
+  Future<void> _openPublicProfile(PlayerStats p) async {
+    final dir = context.read<AppController>().publicDir;
+    final nav = Navigator.of(context);
+    final teamNames = {for (final b in p.batting) b.teamName.toLowerCase()};
+    PublicTeam? team;
+    try {
+      final found = await dir.searchPlayers(p.code.isNotEmpty ? p.code : p.name);
+      bool same((PublicTeam, String, String) f) => p.code.isNotEmpty ? f.$3.toUpperCase() == p.code.toUpperCase() : f.$2.trim().toLowerCase() == p.name.trim().toLowerCase();
+      final matching = found.where(same).toList();
+      final preferred = matching.where((f) => teamNames.contains(f.$1.name.toLowerCase())).firstOrNull ?? matching.firstOrNull;
+      team = preferred?.$1;
+    } catch (_) {}
+    // A player whose team is no longer shared still gets a profile, built from the team's public matches.
+    team ??= PublicTeam(
+      docId: '',
+      ownerUid: '',
+      name: p.batting.isNotEmpty ? p.batting.first.teamName : (p.bowling.isNotEmpty ? p.bowling.first.teamName : ''),
+      players: [p.name],
+      publishedAt: 0,
+    );
+    if (!mounted) return;
+    nav.push(MaterialPageRoute(builder: (_) => PublicPlayerScreen(team: team!, player: p.name)));
   }
 
   Widget _row(BuildContext context, int i, PlayerStats p, List<PlayerStats> all) {
@@ -119,7 +155,7 @@ class _StatsScreenState extends State<StatsScreen> {
     return Padding(
       padding: const EdgeInsets.only(bottom: 10),
       child: GlassCard(
-        onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => PlayerStatsScreen(player: p))),
+        onTap: () => _openPlayer(p),
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
         child: Row(children: [
           SizedBox(width: 28, child: Text('${i + 1}', style: context.tt.titleSmall?.copyWith(color: i < 3 ? context.hz.gold : context.cs.onSurfaceVariant))),

@@ -27,6 +27,9 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
   final _q = TextEditingController();
   Timer? _debounce;
   int _tab = 0; // 0 live, 1 matches, 2 teams, 3 tournaments
+  PageController _pages = PageController();
+  Future<List<PublicMatch>>? _matchesFuture;
+  Future<List<PublicTeam>>? _teamsFuture;
   String _query = '';
   bool _searching = false;
   String? _searchError;
@@ -49,6 +52,11 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
     });
     _debounce?.cancel();
     if (value.isEmpty) {
+      // Coming back from search: reopen the pager on the tab that was selected.
+      if (!_pages.hasClients) {
+        _pages.dispose();
+        _pages = PageController(initialPage: _tab);
+      }
       setState(() {
         _searching = false;
         _searchError = null;
@@ -110,6 +118,7 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
     _debounce?.cancel();
     _q.removeListener(_onQueryChanged);
     _q.dispose();
+    _pages.dispose();
     super.dispose();
   }
 
@@ -147,17 +156,34 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
                   label: Text(l),
                   selected: _tab == i,
                   showCheckmark: false,
-                  onSelected: (_) => setState(() => _tab = i),
+                  onSelected: (_) {
+                    if (_pages.hasClients) {
+                      _pages.animateToPage(i, duration: const Duration(milliseconds: 250), curve: Curves.easeOut);
+                    } else {
+                      setState(() => _tab = i);
+                    }
+                  },
                 ),
               ),
           ]),
         ),
-        Expanded(child: switch (_tab) {
-          0 => _LiveList(dir: dir),
-          1 => _FutureList<PublicMatch>(future: dir.searchMatches(''), empty: 'No public matches found.', builder: (m) => _MatchTile(m: m)),
-          2 => _FutureList<PublicTeam>(future: dir.searchTeams(''), empty: 'No public teams found.', builder: (t) => _TeamTile(t: t)),
-          _ => _TournamentList(dir: dir),
-        }),
+        // Swipe sideways to move between Live now, Matches, Teams and Tournaments.
+        Expanded(
+          child: PageView(
+            controller: _pages,
+            onPageChanged: (i) => setState(() {
+              _tab = i;
+              if (i == 1) _matchesFuture = null; // look again each time the tab is opened
+              if (i == 2) _teamsFuture = null;
+            }),
+            children: [
+              _LiveList(dir: dir),
+              _FutureList<PublicMatch>(future: _matchesFuture ??= dir.searchMatches(''), empty: 'No public matches found.', builder: (m) => _MatchTile(m: m)),
+              _FutureList<PublicTeam>(future: _teamsFuture ??= dir.searchTeams(''), empty: 'No public teams found.', builder: (t) => _TeamTile(t: t)),
+              _TournamentList(dir: dir),
+            ],
+          ),
+        ),
       ] else
         Expanded(child: _SearchResults(
           query: _query,

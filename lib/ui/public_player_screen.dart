@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../core/theme/app_theme.dart';
@@ -25,6 +26,72 @@ class _PublicPlayerScreenState extends State<PublicPlayerScreen> {
   List<PlayerCareer> _peers = const [];
   bool _average = false;
   int _peer = 0;
+
+  // Compare with anyone in the app, found by name or player id.
+  final _search = TextEditingController();
+  Timer? _debounce;
+  bool _searching = false, _loadingOther = false;
+  String? _searchError;
+  List<(PublicTeam, String, String)> _found = const [];
+  PlayerCareer? _picked;
+  PublicTeam? _pickedTeam;
+
+  @override
+  void dispose() {
+    _debounce?.cancel();
+    _search.dispose();
+    super.dispose();
+  }
+
+  void _onSearchChanged(String text) {
+    _debounce?.cancel();
+    final q = text.trim();
+    if (q.isEmpty) {
+      setState(() {
+        _found = const [];
+        _searching = false;
+        _searchError = null;
+      });
+      return;
+    }
+    setState(() => _searching = true);
+    _debounce = Timer(const Duration(milliseconds: 350), () async {
+      try {
+        final res = await context.read<AppController>().publicDir.searchPlayers(q);
+        if (!mounted || _search.text.trim() != q) return;
+        setState(() {
+          _found = res.where((r) => !(r.$1.docId == team.docId && r.$2.trim().toLowerCase() == player.toLowerCase())).take(12).toList();
+          _searching = false;
+          _searchError = null;
+        });
+      } catch (_) {
+        if (!mounted || _search.text.trim() != q) return;
+        setState(() {
+          _searching = false;
+          _searchError = 'Could not search players. Check your connection and try again.';
+        });
+      }
+    });
+  }
+
+  Future<void> _pick((PublicTeam, String, String) r) async {
+    FocusScope.of(context).unfocus();
+    setState(() {
+      _loadingOther = true;
+      _found = const [];
+      _search.clear();
+    });
+    var decoded = <DecodedPublicMatch>[];
+    try {
+      decoded = (await context.read<AppController>().publicDir.matchesOfTeam(r.$1.name, r.$1.code)).map(DecodedPublicMatch.new).toList();
+    } catch (_) {}
+    if (!mounted) return;
+    setState(() {
+      _picked = PublicProfiles.playerCareer(r.$1.name, r.$2, decoded, r.$1.code, r.$1.codeOfPlayer(r.$2));
+      _pickedTeam = r.$1;
+      _loadingOther = false;
+    });
+  }
 
   @override
   void initState() {
@@ -274,17 +341,79 @@ class _PublicPlayerScreenState extends State<PublicPlayerScreen> {
   List<Widget> _compare() {
     final me = _career;
     if (me == null) return const [LoadingBlock('Loading…')];
-    if (_peers.isEmpty || me.matches == 0) {
-      return const [EmptyState(icon: Icons.compare_arrows_rounded, title: 'Not enough public data', message: 'More teammates need shared scorecards before a comparison can be shown.')];
-    }
-    final other = _peers[_peer.clamp(0, _peers.length - 1).toInt()];
-    Widget head(PlayerCareer p) => Expanded(
+
+    // Someone found by search wins; otherwise one of this player's teammates.
+    final peer = _peers.isEmpty ? null : _peers[_peer.clamp(0, _peers.length - 1).toInt()];
+    final other = _picked ?? peer;
+    final otherTeam = _picked != null ? _pickedTeam! : team;
+
+    Widget head(PlayerCareer p, PublicTeam t) => Expanded(
           child: Column(children: [
-            Avatar64(name: p.name, data: team.photoOf(p.name), size: 56),
+            Avatar64(name: p.name, data: t.photoOf(p.name), size: 56),
             const SizedBox(height: 6),
             Text(p.name, textAlign: TextAlign.center, maxLines: 2, style: context.tt.titleSmall),
+            Text(t.name, textAlign: TextAlign.center, maxLines: 1, overflow: TextOverflow.ellipsis, style: context.tt.labelSmall),
           ]),
         );
+    Widget cell(String text, bool wins) => Expanded(
+          flex: 3,
+          child: Text(text, textAlign: TextAlign.center, style: context.tt.titleSmall?.copyWith(color: wins ? context.cs.primary : null)),
+        );
+
+    final searchBox = [
+      const SectionHeader('Compare with anyone'),
+      TextField(
+        controller: _search,
+        onChanged: _onSearchChanged,
+        textInputAction: TextInputAction.search,
+        decoration: InputDecoration(
+          hintText: 'Search a player by name or player ID',
+          prefixIcon: const Icon(Icons.search_rounded),
+          suffixIcon: _search.text.isEmpty
+              ? null
+              : IconButton(
+                  icon: const Icon(Icons.close_rounded),
+                  onPressed: () {
+                    _search.clear();
+                    _onSearchChanged('');
+                  },
+                ),
+        ),
+      ),
+      if (_searching) const Padding(padding: EdgeInsets.only(top: 8), child: LinearProgressIndicator()),
+      if (_searchError != null) Padding(padding: const EdgeInsets.only(top: 8), child: Text(_searchError!, style: TextStyle(color: context.cs.error))),
+      if (!_searching && _searchError == null && _search.text.trim().isNotEmpty && _found.isEmpty)
+        Padding(padding: const EdgeInsets.only(top: 8), child: Text('No players found for “${_search.text.trim()}”.', style: context.tt.bodySmall)),
+      for (final r in _found)
+        Padding(
+          padding: const EdgeInsets.only(top: 8),
+          child: AppCard(
+            onTap: () => _pick(r),
+            child: Row(children: [
+              Avatar64(name: r.$2, data: r.$1.photoOf(r.$2), size: 44),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(r.$2, style: context.tt.titleSmall),
+                  Text(r.$1.name, style: context.tt.bodySmall),
+                  if (r.$3.isNotEmpty) Text('ID: ${r.$3}', style: context.tt.labelSmall?.copyWith(color: context.cs.primary)),
+                ]),
+              ),
+              Icon(Icons.compare_arrows_rounded, color: context.cs.onSurfaceVariant),
+            ]),
+          ),
+        ),
+    ];
+
+    if (_loadingOther) return [...searchBox, const LoadingBlock('Loading player…')];
+    if (other == null) {
+      return [
+        ...searchBox,
+        const SizedBox(height: 12),
+        const EmptyState(icon: Icons.compare_arrows_rounded, title: 'Pick a player to compare', message: 'Search by name or player ID to compare with anyone in the app.'),
+      ];
+    }
+
     // (label, mine, theirs, my text, their text, higher is better)
     final metrics = <(String, num?, num?, String, String, bool)>[
       ('Matches', me.matches, other.matches, '${me.matches}', '${other.matches}', true),
@@ -295,26 +424,34 @@ class _PublicPlayerScreenState extends State<PublicPlayerScreen> {
       ('Economy', me.economy, other.economy, fmtNum(me.economy, 2), fmtNum(other.economy, 2), false),
       ('50s / 100s', me.fifties + me.hundreds * 2, other.fifties + other.hundreds * 2, '${me.fifties} / ${me.hundreds}', '${other.fifties} / ${other.hundreds}', true),
     ];
-    Widget cell(String text, bool wins) => Expanded(
-          flex: 3,
-          child: Text(text, textAlign: TextAlign.center, style: context.tt.titleSmall?.copyWith(color: wins ? context.cs.primary : null)),
-        );
     return [
-      const SectionHeader('Compare with'),
-      SingleChildScrollView(
-        scrollDirection: Axis.horizontal,
-        child: Row(children: [
-          for (final (i, p) in _peers.indexed)
-            Padding(
-              padding: const EdgeInsets.only(right: 8),
-              child: ChoiceChip(label: Text(p.name), selected: other == p, showCheckmark: false, onSelected: (_) => setState(() => _peer = i)),
-            ),
-        ]),
-      ),
+      ...searchBox,
+      if (_peers.isNotEmpty) ...[
+        const SectionHeader('Teammates'),
+        SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: Row(children: [
+            for (final (i, p) in _peers.indexed)
+              Padding(
+                padding: const EdgeInsets.only(right: 8),
+                child: ChoiceChip(
+                  label: Text(p.name),
+                  selected: _picked == null && other == p,
+                  showCheckmark: false,
+                  onSelected: (_) => setState(() {
+                    _picked = null;
+                    _pickedTeam = null;
+                    _peer = i;
+                  }),
+                ),
+              ),
+          ]),
+        ),
+      ],
       const SizedBox(height: 12),
       AppCard(
         child: Column(children: [
-          Row(children: [head(me), Text('VS', style: context.tt.labelMedium), head(other)]),
+          Row(children: [head(me, team), Text('VS', style: context.tt.labelMedium), head(other, otherTeam)]),
           const SizedBox(height: 12),
           for (final (label, a, b, at, bt, higher) in metrics) ...[
             const Divider(height: 1),
@@ -329,6 +466,7 @@ class _PublicPlayerScreenState extends State<PublicPlayerScreen> {
           ],
         ]),
       ),
+      if (me.matches == 0 || other.matches == 0) const Note('A player with no public scorecards yet shows zeros.'),
     ];
   }
 }

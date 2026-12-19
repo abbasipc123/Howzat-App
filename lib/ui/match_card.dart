@@ -343,13 +343,19 @@ class MatchStyleCard extends StatelessWidget {
 // =====================================================================================
 
 class TeamLogoByName extends StatefulWidget {
-  const TeamLogoByName({super.key, required this.name, this.size = 46});
+  /// [code] is the team's id. When it is known the logo is found by that id (so renaming a team or
+  /// two teams sharing a name never mixes logos up); the name is only used for older matches without one.
+  const TeamLogoByName({super.key, required this.name, this.code = '', this.size = 46});
   final String name;
+  final String code;
   final double size;
 
-  /// Public logos already looked up, keyed by lower-case team name. A null value means "none found".
+  /// Public logos already looked up, keyed by team id (or lower-case name when there is no id).
+  /// A null value means "none found".
   static final Map<String, String?> _shared = {};
   static final Map<String, Future<void>> _pending = {};
+
+  String get _key => code.trim().isNotEmpty ? 'id:${code.trim().toUpperCase()}' : 'name:${name.toLowerCase()}';
 
   @override
   State<TeamLogoByName> createState() => _TeamLogoByNameState();
@@ -358,7 +364,10 @@ class TeamLogoByName extends StatefulWidget {
 class _TeamLogoByNameState extends State<TeamLogoByName> {
   File? _local() {
     final app = context.read<AppController>();
-    final hit = app.teams.where((t) => t.name.toLowerCase() == widget.name.toLowerCase()).firstOrNull;
+    final code = widget.code.trim().toUpperCase();
+    final hit = code.isNotEmpty
+        ? app.teams.where((t) => t.code.toUpperCase() == code).firstOrNull
+        : app.teams.where((t) => t.name.toLowerCase() == widget.name.toLowerCase()).firstOrNull;
     final file = hit == null ? null : app.images.teamLogo(hit.id);
     return (file != null && file.existsSync()) ? file : null;
   }
@@ -372,18 +381,23 @@ class _TeamLogoByNameState extends State<TeamLogoByName> {
   @override
   void didUpdateWidget(covariant TeamLogoByName old) {
     super.didUpdateWidget(old);
-    if (old.name != widget.name) _resolve();
+    if (old._key != widget._key) _resolve();
   }
 
   void _resolve() {
-    final key = widget.name.toLowerCase();
-    if (widget.name.trim().isEmpty || _local() != null || TeamLogoByName._shared.containsKey(key)) return;
+    final key = widget._key;
+    final hasCode = widget.code.trim().isNotEmpty;
+    if ((!hasCode && widget.name.trim().isEmpty) || _local() != null || TeamLogoByName._shared.containsKey(key)) return;
     final dir = context.read<AppController>().publicDir;
     final future = TeamLogoByName._pending[key] ??= (() async {
       String? logo;
       try {
-        final found = await dir.searchTeams(widget.name);
-        logo = found.where((t) => t.name.toLowerCase() == key && t.logoBase64 != null).firstOrNull?.logoBase64;
+        if (hasCode) {
+          logo = (await dir.getTeamByCode(widget.code))?.logoBase64;
+        } else {
+          final found = await dir.searchTeams(widget.name);
+          logo = found.where((t) => t.name.toLowerCase() == widget.name.toLowerCase() && t.logoBase64 != null).firstOrNull?.logoBase64;
+        }
       } catch (_) {}
       TeamLogoByName._shared[key] = logo;
     })();
@@ -396,7 +410,7 @@ class _TeamLogoByNameState extends State<TeamLogoByName> {
   Widget build(BuildContext context) {
     final local = _local();
     if (local != null) return TeamAvatar(name: widget.name, logo: local, size: widget.size);
-    final shared = TeamLogoByName._shared[widget.name.toLowerCase()];
+    final shared = TeamLogoByName._shared[widget._key];
     if (shared != null) return Avatar64(name: widget.name, data: shared, size: widget.size);
     return TeamAvatar(name: widget.name, size: widget.size);
   }
@@ -462,8 +476,8 @@ class MatchCard extends StatelessWidget {
         statusLabel: 'Live · $stage',
         teamA: teamA.name,
         teamB: teamB.name,
-        logoA: TeamLogoByName(name: teamA.name),
-        logoB: TeamLogoByName(name: teamB.name),
+        logoA: TeamLogoByName(name: teamA.name, code: teamA.code),
+        logoB: TeamLogoByName(name: teamB.name, code: teamB.code),
         dateText: date,
         timeText: time,
         formatText: matchFormatLabel(s.setup.rules.oversPerInnings),
@@ -499,8 +513,8 @@ class MatchCard extends StatelessWidget {
       statusLabel: 'Completed',
       teamA: teamA.name,
       teamB: teamB.name,
-      logoA: TeamLogoByName(name: teamA.name),
-      logoB: TeamLogoByName(name: teamB.name),
+      logoA: TeamLogoByName(name: teamA.name, code: teamA.code),
+      logoB: TeamLogoByName(name: teamB.name, code: teamB.code),
       dateText: date,
       timeText: time,
       formatText: matchFormatLabel(s.setup.rules.oversPerInnings),
@@ -557,6 +571,19 @@ enum PublicCardStyle {
   home,
 }
 
+/// The team id of [teamName] in a public match, read from its scorecard ('' when it has none).
+String _codeOf(PublicMatch match, String teamName) {
+  final setup = match.session?.setup;
+  if (setup != null) {
+    for (final t in [setup.teamA, setup.teamB]) {
+      if (t.name.toLowerCase() == teamName.toLowerCase() && t.code.isNotEmpty) return t.code;
+    }
+  }
+  if (teamName == match.teamA) return match.teamACode;
+  if (teamName == match.teamB) return match.teamBCode;
+  return '';
+}
+
 class PublicMatchCard extends StatelessWidget {
   const PublicMatchCard({
     super.key,
@@ -595,8 +622,8 @@ class PublicMatchCard extends StatelessWidget {
         statusLabel: live ? 'Live' : 'Upcoming',
         teamA: match.teamA,
         teamB: match.teamB,
-        logoA: TeamLogoByName(name: match.teamA),
-        logoB: TeamLogoByName(name: match.teamB),
+        logoA: TeamLogoByName(name: match.teamA, code: _codeOf(match, match.teamA)),
+        logoB: TeamLogoByName(name: match.teamB, code: _codeOf(match, match.teamB)),
         dateText: date,
         timeText: time,
         formatText: matchFormatLabel(session?.setup.rules.oversPerInnings),
@@ -650,8 +677,8 @@ class PublicMatchCard extends StatelessWidget {
       statusLabel: !showStatus ? '' : (showLiveBadge ? 'Live' : 'Completed'),
       teamA: match.teamA,
       teamB: match.teamB,
-      logoA: TeamLogoByName(name: match.teamA),
-      logoB: TeamLogoByName(name: match.teamB),
+      logoA: TeamLogoByName(name: match.teamA, code: _codeOf(match, match.teamA)),
+      logoB: TeamLogoByName(name: match.teamB, code: _codeOf(match, match.teamB)),
       dateText: date,
       timeText: time,
       formatText: matchFormatLabel(session?.setup.rules.oversPerInnings),

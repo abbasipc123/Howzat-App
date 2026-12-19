@@ -202,7 +202,7 @@ class _MatchShareCard extends StatelessWidget {
     return _ShareGlass(
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Row(children: [
-          TeamLogoByName(name: bat.name, size: 50),
+          TeamLogoByName(name: bat.name, code: bat.code, size: 50),
           const SizedBox(width: 14),
           Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text(bat.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontSize: 23, fontWeight: FontWeight.bold)),

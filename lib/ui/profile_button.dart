@@ -7,7 +7,10 @@ import 'account_screen.dart';
 
 /// Round avatar at the top right of every tab: your photo, or your initials. Opens Account & settings.
 class ProfileButton extends StatelessWidget {
-  const ProfileButton({super.key});
+  const ProfileButton({super.key, this.size = 42});
+
+  /// Same size as the search button next to it on Home.
+  final double size;
 
   @override
   Widget build(BuildContext context) {
@@ -21,8 +24,8 @@ class ProfileButton extends StatelessWidget {
     return GestureDetector(
       onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const AccountScreen())),
       child: Container(
-        width: 40,
-        height: 40,
+        width: size,
+        height: size,
         decoration: BoxDecoration(
           shape: BoxShape.circle,
           color: cs.primary,
@@ -34,8 +37,8 @@ class ProfileButton extends StatelessWidget {
         child: photo != null
             ? null
             : (initials.isEmpty
-                ? Icon(Icons.person_rounded, color: cs.onPrimary, size: 22)
-                : Text(initials, style: TextStyle(color: cs.onPrimary, fontWeight: FontWeight.w800, fontSize: 15))),
+                ? Icon(Icons.person_rounded, color: cs.onPrimary, size: size * 0.55)
+                : Text(initials, style: TextStyle(color: cs.onPrimary, fontWeight: FontWeight.w800, fontSize: size * 0.37))),
       ),
     );
   }

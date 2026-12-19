@@ -7,6 +7,7 @@ import '../domain/discover.dart';
 import '../domain/session.dart';
 import '../state/app_controller.dart';
 import 'match_card.dart';
+import 'profile_button.dart';
 import 'open_match.dart';
 import 'setup_screen.dart';
 import 'stats_screen.dart';
@@ -57,7 +58,8 @@ class HomeScreen extends StatelessWidget {
               ),
             ),
           ),
-          const SizedBox(width: 52), // room for the profile button
+          const SizedBox(width: 10),
+          const ProfileButton(), // scrolls away with the header, same size as search
         ]),
         const SizedBox(height: 22),
 
@@ -213,6 +215,25 @@ class _LiveNowState extends State<_LiveNow> {
     super.dispose();
   }
 
+  /// A live match that belongs to this account can be scored again from here.
+  Widget _liveCard(BuildContext context, PublicMatch m) {
+    final app = context.read<AppController>();
+    if (app.ownLocalId(m) == null) return PublicMatchCard(match: m, live: true, style: PublicCardStyle.home);
+    return PublicMatchCard(
+      match: m,
+      live: true,
+      style: PublicCardStyle.home,
+      onResume: () {
+        final saved = app.restoreOwnMatch(m);
+        if (saved == null) {
+          showToast(context, 'This match could not be opened for scoring.');
+          return;
+        }
+        openMatch(context, saved);
+      },
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return StreamBuilder<List<PublicMatch>>(
@@ -248,7 +269,7 @@ class _LiveNowState extends State<_LiveNow> {
                     SizedBox(
                       key: ValueKey(m.docId),
                       width: box.maxWidth,
-                      child: PublicMatchCard(match: m, live: true, style: PublicCardStyle.home),
+                      child: _liveCard(context, m),
                     ),
                 ]),
               );

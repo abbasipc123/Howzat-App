@@ -57,7 +57,8 @@ class _ShellState extends State<Shell> {
           bottom: false,
           child: Stack(children: [
             IndexedStack(index: _i, children: pages),
-            const Positioned(top: 10, right: 16, child: ProfileButton()),
+            // Home carries its own profile button in its header so it scrolls away with the page.
+            if (_i != 0) const Positioned(top: 10, right: 16, child: ProfileButton()),
           ]),
         ),
       ),
