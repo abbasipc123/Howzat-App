@@ -369,6 +369,34 @@ class AppController extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Local id of a public match that belongs to this account, or null for anyone else's match.
+  String? ownLocalId(PublicMatch m) {
+    final uid = _uid;
+    if (uid == null || m.ownerUid != uid) return null;
+    final prefix = '${uid}_';
+    return m.docId.startsWith(prefix) ? m.docId.substring(prefix.length) : null;
+  }
+
+  /// The saved copy of one of this account's public matches. When this phone has no copy yet
+  /// (for example right after logging back in), the shared copy is saved here so it can be scored again.
+  SavedMatch? restoreOwnMatch(PublicMatch m) {
+    final id = ownLocalId(m);
+    if (id == null) return null;
+    final local = savedMatches.where((x) => x.id == id).firstOrNull;
+    if (local != null) return local;
+    final s = m.session;
+    if (s == null) return null;
+    try {
+      matchStore.save(id, s);
+      sync.markItemPending(id, EntityType.match);
+    } catch (_) {
+      return null;
+    }
+    savedMatches = matchStore.list();
+    notifyListeners();
+    return savedMatches.where((x) => x.id == id).firstOrNull;
+  }
+
   void closeMatch({String? notice}) {
     if (scoringAsSecondPhone) _handBackScoring();
     session = null;
