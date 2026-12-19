@@ -305,21 +305,50 @@ class _LiveList extends StatefulWidget {
 class _LiveListState extends State<_LiveList> {
   late final Stream<List<PublicMatch>> _stream = widget.dir.observeLive() as Stream<List<PublicMatch>>;
 
+  // The live listener alone can miss matches, so the same recent matches the Matches tab
+  // shows are fetched too (and refreshed) and merged in.
+  List<PublicMatch> _recent = const [];
+  Timer? _poll;
+
+  Future<void> _fetchRecent() async {
+    try {
+      final l = await widget.dir.searchMatches('') as List<PublicMatch>;
+      if (mounted) setState(() => _recent = l);
+    } catch (_) {}
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _fetchRecent();
+    _poll = Timer.periodic(const Duration(seconds: 20), (_) => _fetchRecent());
+  }
+
+  @override
+  void dispose() {
+    _poll?.cancel();
+    super.dispose();
+  }
+
   @override
   Widget build(BuildContext context) {
     return StreamBuilder<List<PublicMatch>>(
       stream: _stream,
       builder: (c, snap) {
-        if (snap.hasError) {
+        final now = DateTime.now().millisecondsSinceEpoch;
+        if (snap.hasError && _recent.isEmpty) {
           return EmptyState(
             icon: Icons.error_outline_rounded,
             title: 'Could not load live matches',
             message: friendlyError(snap.error!),
           );
         }
-        if (!snap.hasData) return const Center(child: CircularProgressIndicator());
-        final now = DateTime.now().millisecondsSinceEpoch;
-        final l = snap.data!.where((m) => m.isLiveNow(now)).toList()..sort((a, b) => b.publishedAt.compareTo(a.publishedAt));
+        if (!snap.hasData && _recent.isEmpty) return const Center(child: CircularProgressIndicator());
+        final byId = <String, PublicMatch>{for (final m in _recent) m.docId: m};
+        for (final m in snap.data ?? const <PublicMatch>[]) {
+          byId[m.docId] = m; // the live listener's copy is the newest
+        }
+        final l = byId.values.where((m) => m.isLiveNow(now)).toList()..sort((a, b) => b.publishedAt.compareTo(a.publishedAt));
         if (l.isEmpty) return const EmptyState(icon: Icons.sensors_off_rounded, title: 'No live matches right now', message: 'Matches appear here while someone is scoring.');
         return ListView.separated(
           padding: const EdgeInsets.fromLTRB(20, 4, 20, 120),
